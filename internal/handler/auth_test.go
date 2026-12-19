@@ -18,27 +18,40 @@ func TestAuthHandler_CookieFlags(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelError}))
 
 	for _, secure := range []bool{true, false} {
-		t.Run(fmt.Sprintf("logout cookie with secureCookies=%t", secure), func(t *testing.T) {
-			// Logout needs neither the auth service nor the GitHub provider.
-			h := handler.NewAuthHandler(nil, nil, logger, secure)
+		t.Run(fmt.Sprintf("logout deletes both cookies with secureCookies=%t", secure), func(t *testing.T) {
+			// Logout without a refresh cookie needs no services.
+			h := handler.NewAuthHandler(nil, nil, nil, logger, secure)
 
 			rr := httptest.NewRecorder()
 			h.HandleLogout(rr, httptest.NewRequest(http.MethodPost, "/auth/logout", nil))
 
-			cookies := rr.Result().Cookies()
-			require.Len(t, cookies, 1)
-			c := cookies[0]
-			assert.Equal(t, auth.CookieName, c.Name)
-			assert.Equal(t, secure, c.Secure)
-			assert.True(t, c.HttpOnly, "session cookie must never be readable from JS")
-			assert.Equal(t, http.SameSiteLaxMode, c.SameSite)
-			assert.Less(t, c.MaxAge, 0, "logout must delete the cookie")
+			cookies := map[string]*http.Cookie{}
+			for _, c := range rr.Result().Cookies() {
+				cookies[c.Name] = c
+			}
+			require.Len(t, cookies, 2)
+
+			access := cookies[auth.CookieName]
+			require.NotNil(t, access)
+			assert.Equal(t, "/", access.Path)
+			assert.Equal(t, http.SameSiteLaxMode, access.SameSite)
+
+			refresh := cookies[auth.RefreshCookieName]
+			require.NotNil(t, refresh)
+			assert.Equal(t, "/auth", refresh.Path, "deleting must use the path it was set with")
+			assert.Equal(t, http.SameSiteStrictMode, refresh.SameSite)
+
+			for _, c := range cookies {
+				assert.Equal(t, secure, c.Secure, c.Name)
+				assert.True(t, c.HttpOnly, "%s must never be readable from JS", c.Name)
+				assert.Less(t, c.MaxAge, 0, "logout must delete %s", c.Name)
+			}
 		})
 	}
 
 	t.Run("login sets a secure, HttpOnly OAuth state cookie", func(t *testing.T) {
 		gh := auth.NewGitHubProvider("client-id", "client-secret", "https://example.test/auth/github/callback")
-		h := handler.NewAuthHandler(nil, gh, logger, true)
+		h := handler.NewAuthHandler(nil, nil, gh, logger, true)
 
 		rr := httptest.NewRecorder()
 		h.HandleGitHubLogin(rr, httptest.NewRequest(http.MethodGet, "/auth/github/login", nil))

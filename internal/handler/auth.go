@@ -3,9 +3,9 @@ package handler
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/sakif/coding-playground/internal/auth"
 	"github.com/sakif/coding-playground/internal/service"
@@ -19,16 +19,60 @@ type AuthHandler struct {
 	// secureCookies sets the Secure flag on every cookie we issue, so browsers
 	// only send them over HTTPS. Must be true in production; false for http://localhost.
 	secureCookies bool
+
+	sessions *service.SessionService
 }
 
-// NewAuthHandler creates a new AuthHandler.
-func NewAuthHandler(as *service.AuthService, gh *auth.GitHubProvider, logger *slog.Logger, secureCookies bool) *AuthHandler {
+// NewAuthHandler creates a new AuthHandler. The GitHub provider and auth service
+// may be nil when GitHub sign-in isn't configured; refresh and logout still work.
+func NewAuthHandler(as *service.AuthService, sessions *service.SessionService, gh *auth.GitHubProvider, logger *slog.Logger, secureCookies bool) *AuthHandler {
 	return &AuthHandler{
 		authService:   as,
+		sessions:      sessions,
 		github:        gh,
 		logger:        logger,
 		secureCookies: secureCookies,
 	}
+}
+
+// refreshCookiePath limits the refresh cookie to the routes that use it
+// (/auth/refresh and /auth/logout), so it isn't sent with every API request.
+const refreshCookiePath = "/auth"
+
+// setSessionCookies stores a sign-in in the browser.
+//
+//   - Access token: the whole site, SameSite=Lax. Its cookie outlives the JWT
+//     inside it (it lasts as long as the sign-in), so an expired JWT is still
+//     sent, and the server can answer "session_expired" instead of treating
+//     the visitor as anonymous.
+//   - Refresh token: only /auth, SameSite=Strict (only ever used by the site's
+//     own fetch calls). Left alone when tokens.RefreshToken is empty (a
+//     refresh within the grace period keeps the current one).
+func (h *AuthHandler) setSessionCookies(w http.ResponseWriter, tokens *service.Tokens) {
+	maxAge := int(service.RefreshTokenTTL.Seconds())
+	h.setCookie(w, auth.CookieName, tokens.AccessToken, maxAge)
+	if tokens.RefreshToken != "" {
+		h.setRefreshCookie(w, tokens.RefreshToken, maxAge)
+	}
+}
+
+// clearSessionCookies deletes both session cookies.
+func (h *AuthHandler) clearSessionCookies(w http.ResponseWriter) {
+	h.setCookie(w, auth.CookieName, "", -1)
+	h.setRefreshCookie(w, "", -1)
+}
+
+func (h *AuthHandler) setRefreshCookie(w http.ResponseWriter, value string, maxAge int) {
+	//nolint:gosec // G124: Secure comes from config; it is only false for http://localhost dev
+	http.SetCookie(w, &http.Cookie{
+		Name:     auth.RefreshCookieName,
+		Value:    value,
+		Path:     refreshCookiePath, // must match when deleting, too
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   h.secureCookies,
+		SameSite: http.SameSiteStrictMode,
+	})
 }
 
 // setCookie writes an HttpOnly, SameSite=Lax cookie scoped to the whole site.
@@ -117,7 +161,7 @@ func (h *AuthHandler) HandleGitHubCallback(w http.ResponseWriter, r *http.Reques
 	}
 
 	// 4. Set the JWT in an HttpOnly cookie (1 hour, matches JWT expiry)
-	h.setCookie(w, auth.CookieName, result.Token, int(TokenExpiry.Seconds()))
+	h.setSessionCookies(w, result.Tokens)
 
 	h.logger.Info("user logged in",
 		slog.String("user_id", result.User.ID),
@@ -128,9 +172,47 @@ func (h *AuthHandler) HandleGitHubCallback(w http.ResponseWriter, r *http.Reques
 	http.Redirect(w, r, "/", http.StatusTemporaryRedirect)
 }
 
-// HandleLogout clears the JWT cookie.
+// HandleRefresh swaps the refresh token for a new access token (and a new
+// refresh token). The frontend calls it when a request gets "session_expired".
+//
+// HTTP: POST /auth/refresh → 200 {"message"} with new cookies
+//
+//	· 401 {"error":"session_expired"} with both cookies deleted: sign in again
+func (h *AuthHandler) HandleRefresh(w http.ResponseWriter, r *http.Request) {
+	var refreshToken string
+	if c, err := r.Cookie(auth.RefreshCookieName); err == nil {
+		refreshToken = c.Value
+	}
+
+	tokens, err := h.sessions.Refresh(r.Context(), refreshToken)
+	if errors.Is(err, service.ErrSessionEnded) {
+		h.clearSessionCookies(w)
+		writeJSON(w, http.StatusUnauthorized, ErrorResponse{
+			Error:   auth.ErrCodeSessionExpired,
+			Message: "Your sign-in has expired. Sign in again.",
+		})
+		return
+	}
+	if err != nil {
+		h.logger.Error("session refresh failed", slog.String("error", err.Error()))
+		writeJSON(w, http.StatusInternalServerError, ErrorResponse{Error: "internal_error", Message: "An internal error occurred"})
+		return
+	}
+
+	h.setSessionCookies(w, tokens)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "refreshed"})
+}
+
+// HandleLogout ends the sign-in on the server (the refresh token and every
+// token before it stop working) and deletes both cookies.
 func (h *AuthHandler) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	h.setCookie(w, auth.CookieName, "", -1) // delete the cookie
+	if c, err := r.Cookie(auth.RefreshCookieName); err == nil && h.sessions != nil {
+		if err := h.sessions.End(r.Context(), c.Value); err != nil {
+			// Still clear the cookies: the browser is signed out either way.
+			h.logger.Error("failed to end session", slog.String("error", err.Error()))
+		}
+	}
+	h.clearSessionCookies(w)
 
 	writeJSON(w, http.StatusOK, map[string]string{"message": "logged out"})
 }
@@ -157,6 +239,3 @@ func (h *AuthHandler) HandleMe(w http.ResponseWriter, r *http.Request) {
 
 	writeJSON(w, http.StatusOK, user)
 }
-
-// TokenExpiry is exported so server.go can set cookie max-age consistently.
-const TokenExpiry = 1 * time.Hour

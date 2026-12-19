@@ -18,6 +18,7 @@
 // KEY CHANGE: All functions are now ASYNC.
 // localStorage was synchronous (instant, blocking).
 // fetch() is asynchronous (returns a Promise, non-blocking).
+// (The calls below use apiFetch from auth.js: fetch plus session refresh.)
 // Callers must use `await` or `.then()` to get results.
 //
 // THE fetch() API:
@@ -43,7 +44,7 @@ const API_BASE = '/api';
  */
 async function getSnippets() {
     try {
-        const response = await fetch(`${API_BASE}/snippets`);
+        const response = await apiFetch(`${API_BASE}/snippets`);
 
         if (!response.ok) {
             const error = await response.json();
@@ -77,7 +78,7 @@ async function saveSnippet(name, code) {
             return { success: false, error: 'Snippet name cannot be empty' };
         }
 
-        const response = await fetch(`${API_BASE}/snippets`, {
+        const response = await apiFetch(`${API_BASE}/snippets`, {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -110,7 +111,7 @@ async function saveSnippet(name, code) {
  */
 async function updateSnippet(id, { name, code, description }) {
     try {
-        const response = await fetch(`${API_BASE}/snippets/${encodeURIComponent(id)}`, {
+        const response = await apiFetch(`${API_BASE}/snippets/${encodeURIComponent(id)}`, {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ name, code, description }),
@@ -142,7 +143,7 @@ async function updateSnippet(id, { name, code, description }) {
  */
 async function loadSnippet(id) {
     try {
-        const response = await fetch(`${API_BASE}/snippets/${id}`);
+        const response = await apiFetch(`${API_BASE}/snippets/${id}`);
 
         if (!response.ok) {
             if (response.status === 404) {
@@ -172,7 +173,7 @@ async function loadSnippet(id) {
  */
 async function deleteSnippet(id) {
     try {
-        const response = await fetch(`${API_BASE}/snippets/${id}`, {
+        const response = await apiFetch(`${API_BASE}/snippets/${id}`, {
             method: 'DELETE',
         });
 
@@ -213,7 +214,7 @@ async function apiError(response, fallback) {
  */
 async function shareSnippet(id) {
     try {
-        const response = await fetch(`${API_BASE}/snippets/${encodeURIComponent(id)}/share`, { method: 'POST' });
+        const response = await apiFetch(`${API_BASE}/snippets/${encodeURIComponent(id)}/share`, { method: 'POST' });
         if (!response.ok) {
             return { success: false, error: await apiError(response, 'Failed to share snippet') };
         }
@@ -230,7 +231,7 @@ async function shareSnippet(id) {
  */
 async function unshareSnippet(id) {
     try {
-        const response = await fetch(`${API_BASE}/snippets/${encodeURIComponent(id)}/share`, { method: 'DELETE' });
+        const response = await apiFetch(`${API_BASE}/snippets/${encodeURIComponent(id)}/share`, { method: 'DELETE' });
         if (!response.ok) {
             return { success: false, error: await apiError(response, 'Failed to stop sharing') };
         }
@@ -247,7 +248,7 @@ async function unshareSnippet(id) {
  */
 async function getSharedSnippet(shareId) {
     try {
-        const response = await fetch(`${API_BASE}/shared/${encodeURIComponent(shareId)}`);
+        const response = await apiFetch(`${API_BASE}/shared/${encodeURIComponent(shareId)}`);
         if (!response.ok) return null;
         return await response.json();
     } catch (err) {

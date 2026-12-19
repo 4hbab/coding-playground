@@ -24,35 +24,35 @@ import (
 //     d) Generate a JWT (1-hour expiry)
 //  5. Server sets JWT in HttpOnly cookie → redirects to /
 type AuthService struct {
-	users  repository.UserRepository
-	github *auth.GitHubProvider
-	tokens *auth.TokenService
-	logger *slog.Logger
+	users    repository.UserRepository
+	github   *auth.GitHubProvider
+	sessions *SessionService
+	logger   *slog.Logger
 }
 
 // NewAuthService creates an AuthService.
 func NewAuthService(
 	users repository.UserRepository,
 	github *auth.GitHubProvider,
-	tokens *auth.TokenService,
+	sessions *SessionService,
 	logger *slog.Logger,
 ) *AuthService {
 	return &AuthService{
-		users:  users,
-		github: github,
-		tokens: tokens,
-		logger: logger,
+		users:    users,
+		github:   github,
+		sessions: sessions,
+		logger:   logger,
 	}
 }
 
-// LoginResult holds the JWT token and user profile after a successful login.
+// LoginResult holds the new session's tokens and the user profile after a successful login.
 type LoginResult struct {
-	Token string
-	User  *model.User
+	Tokens *Tokens
+	User   *model.User
 }
 
 // LoginOrRegisterGitHub handles the OAuth callback:
-// exchanges the code, fetches the GitHub profile, upserts the user, and generates a JWT.
+// exchanges the code, fetches the GitHub profile, upserts the user, and starts a session.
 func (s *AuthService) LoginOrRegisterGitHub(ctx context.Context, code string) (*LoginResult, error) {
 	// 1. Exchange the authorization code for a GitHub access token
 	oauthToken, err := s.github.Exchange(ctx, code)
@@ -84,13 +84,13 @@ func (s *AuthService) LoginOrRegisterGitHub(ctx context.Context, code string) (*
 		return nil, fmt.Errorf("upsert user: %w", err)
 	}
 
-	// 4. Generate a JWT for the user
-	token, err := s.tokens.Generate(user.ID)
+	// 4. Start a session: an access token (JWT) and a refresh token
+	tokens, err := s.sessions.Start(ctx, user.ID)
 	if err != nil {
-		return nil, fmt.Errorf("generate token: %w", err)
+		return nil, fmt.Errorf("start session: %w", err)
 	}
 
-	return &LoginResult{Token: token, User: user}, nil
+	return &LoginResult{Tokens: tokens, User: user}, nil
 }
 
 // GetUserByID retrieves a user by their internal ID.

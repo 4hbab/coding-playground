@@ -126,7 +126,8 @@ func New(cfg Config, logger *slog.Logger, exec executor.Executor) (*Server, erro
 // AUTH ROUTES (only if JWTSecret is set):
 // GET    /auth/github/login            → Redirect to GitHub OAuth
 // GET    /auth/github/callback         → Handle OAuth callback
-// POST   /auth/logout                  → Clear JWT cookie
+// POST   /auth/refresh                 → New access token from the refresh cookie
+// POST   /auth/logout                  → End the session and clear both cookies
 // GET    /api/me                       → Current user profile (RequireAuth)
 //
 // API ROUTES:
@@ -165,7 +166,15 @@ func (s *Server) setupRoutes() error {
 	s.router.Handle("/static/*", middleware.Revalidate(http.StripPrefix("/static/", fileServer)))
 
 	// === Page Routes ===
-	playgroundHandler, err := handler.NewPlaygroundHandler(s.config.TemplateDir, s.logger)
+	// Versioned static URLs ({{asset "js/app.js"}} in templates), so a deploy
+	// can't leave browsers running old JavaScript.
+	assets, err := handler.NewAssets(s.config.StaticDir)
+	if err != nil {
+		return fmt.Errorf("versioning static files: %w", err)
+	}
+	s.logger.Info("static files versioned", slog.String("version", assets.Version()))
+
+	playgroundHandler, err := handler.NewPlaygroundHandler(s.config.TemplateDir, assets, s.logger)
 	if err != nil {
 		return fmt.Errorf("creating playground handler: %w", err)
 	}
@@ -180,34 +189,38 @@ func (s *Server) setupRoutes() error {
 		}
 		tokenService = ts
 
-		// Only wire GitHub OAuth routes if all credentials are present
+		sessionService := service.NewSessionService(s.db, tokenService, s.logger)
+
+		// GitHub sign-in only if all credentials are present. Refresh and logout
+		// work either way (they only need the session store).
+		var githubProvider *auth.GitHubProvider
+		var authService *service.AuthService
 		if s.config.GitHubClientID != "" && s.config.GitHubClientSecret != "" {
 			callbackURL := s.config.GitHubCallbackURL
 			if callbackURL == "" {
 				callbackURL = s.config.publicURL() + "/auth/github/callback"
 			}
-
-			githubProvider := auth.NewGitHubProvider(
+			githubProvider = auth.NewGitHubProvider(
 				s.config.GitHubClientID,
 				s.config.GitHubClientSecret,
 				callbackURL,
 			)
-
-			authService := service.NewAuthService(s.db, githubProvider, tokenService, s.logger)
-			authHandler := handler.NewAuthHandler(authService, githubProvider, s.logger, s.config.isHTTPS())
-
-			// Auth routes
-			s.router.Route("/auth", func(r chi.Router) {
-				r.Use(authLimit)
-				r.Get("/github/login", authHandler.HandleGitHubLogin)
-				r.Get("/github/callback", authHandler.HandleGitHubCallback)
-				r.Post("/logout", authHandler.HandleLogout)
-			})
-
+			authService = service.NewAuthService(s.db, githubProvider, sessionService, s.logger)
 			s.logger.Info("GitHub OAuth enabled")
 		} else {
-			s.logger.Warn("JWT configured but GitHub OAuth credentials missing — auth routes disabled")
+			s.logger.Warn("JWT configured but GitHub OAuth credentials missing — sign-in disabled")
 		}
+
+		authHandler := handler.NewAuthHandler(authService, sessionService, githubProvider, s.logger, s.config.isHTTPS())
+		s.router.Route("/auth", func(r chi.Router) {
+			r.Use(authLimit)
+			if githubProvider != nil {
+				r.Get("/github/login", authHandler.HandleGitHubLogin)
+				r.Get("/github/callback", authHandler.HandleGitHubCallback)
+			}
+			r.Post("/refresh", authHandler.HandleRefresh)
+			r.Post("/logout", authHandler.HandleLogout)
+		})
 	} else {
 		s.logger.Warn("JWT_SECRET not set — authentication disabled")
 	}
@@ -215,7 +228,7 @@ func (s *Server) setupRoutes() error {
 	// === API Routes ===
 	snippetService := service.NewSnippetService(s.db, s.logger)
 	snippetHandler := handler.NewSnippetHandler(snippetService, s.logger)
-	shareHandler, err := handler.NewShareHandler(snippetService, s.config.TemplateDir, s.config.publicURL(), s.logger)
+	shareHandler, err := handler.NewShareHandler(snippetService, s.config.TemplateDir, s.config.publicURL(), assets, s.logger)
 	if err != nil {
 		return fmt.Errorf("creating share handler: %w", err)
 	}

@@ -15,7 +15,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
 
     <!-- Our custom styles -->
-    <link rel="stylesheet" href="/static/css/style.css">
+    <link rel="stylesheet" href="{{asset "css/style.css"}}">
 </head>
 <body>
     <!-- Navigation Bar -->
@@ -105,12 +105,12 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
 
     <!-- Our application scripts -->
-    <script src="/static/js/editor.js"></script>
-    <script src="/static/js/theme.js"></script>
-    <script src="/static/js/snippets.js"></script>
-    <script src="/static/js/auth.js"></script>
-    <script src="/static/js/server-runner.js"></script>
-    <script src="/static/js/app.js"></script>
+    <script src="{{asset "js/editor.js"}}"></script>
+    <script src="{{asset "js/theme.js"}}"></script>
+    <script src="{{asset "js/snippets.js"}}"></script>
+    <script src="{{asset "js/auth.js"}}"></script>
+    <script src="{{asset "js/server-runner.js"}}"></script>
+    <script src="{{asset "js/app.js"}}"></script>
     {{end}}
 </body>
 </html>

@@ -9,19 +9,31 @@ The browser app in `web/static/js/` is the only client; there is no versioned pu
 
 ## Authentication
 
-Sign-in uses GitHub OAuth. On success the server sets an **HttpOnly** cookie,
-`pyplayground_token`, holding a JWT signed with `JWT_SECRET` (HS256, 1 hour, no refresh:
-sign in again when it expires). The cookie is `SameSite=Lax`, and `Secure` when `PUBLIC_URL`
-is `https://`. The frontend never sees the token; it calls `GET /api/me` to learn who is signed in.
+Sign-in uses GitHub OAuth. On success the server sets two **HttpOnly** cookies (`Secure` when
+`PUBLIC_URL` is `https://`). The frontend never sees either; it calls `GET /api/me` to learn
+who is signed in.
 
-The `/auth/*` routes exist only when `JWT_SECRET`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`
-are all set; `GET /api/me` exists whenever `JWT_SECRET` is set.
+| Cookie | Holds | Lifetime | Path, SameSite |
+|---|---|---|---|
+| `pyplayground_token` | Access token: JWT signed with `JWT_SECRET` (HS256) | JWT valid 15 minutes; the cookie lasts as long as the sign-in, so an expired JWT is still sent and can be reported as expired | `/`, `Lax` |
+| `pyplayground_refresh` | Refresh token (random; stored as a SHA-256 hash) | 30 days, restarted by each refresh | `/auth`, `Strict` |
+
+When the access token expires, call [`POST /auth/refresh`](#post-authrefresh) and retry.
+
+`GET /auth/github/*` exists only when `JWT_SECRET`, `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`
+are all set; `/auth/refresh`, `/auth/logout` and `GET /api/me` exist whenever `JWT_SECRET` is set.
 
 | Requirement | Meaning |
 |---|---|
 | none | Works for everyone |
-| optional | Works for everyone; a valid cookie identifies the caller |
-| required | `401` without a valid cookie |
+| optional | Works for everyone. A valid cookie identifies the caller; an **expired or invalid** cookie gets `401 session_expired` (never treated as anonymous) |
+| required | `401 unauthorized` without a cookie, `401 session_expired` with an expired or invalid one |
+
+`401` bodies use the usual error shape:
+
+```json
+{ "error": "session_expired", "message": "Your sign-in has expired. Sign in again." }
+```
 
 ## Rate limits
 
@@ -93,10 +105,11 @@ nothing to trick a visitor into clicking. Every other route keeps `frame-ancesto
 `200` · `404` → a small "isn't available" page (also framable).
 
 ### `GET /static/*`
-CSS, JavaScript and image files. Auth: none. Sent with `Cache-Control: no-cache`, so browsers
-check for a newer version before reusing a cached copy; unchanged files get a `304` with no
-body (`If-Modified-Since`). Without this, a browser could pair a new page with old
-JavaScript after a deploy.
+CSS, JavaScript and image files. Auth: none. Pages link to them with a version,
+`/static/js/app.js?v=3f9a1c2b7d`: a hash of every static file, computed at startup, so any
+change gives every file a new URL. Files are also sent with `Cache-Control: no-cache`
+(browsers check before reusing a copy; unchanged files get a `304` with no body). Together
+these stop a browser from pairing a new page with old JavaScript after a deploy.
 
 ### `GET /healthz`
 Liveness check used by Docker Compose. Auth: none.
@@ -290,7 +303,8 @@ Starts sign-in. Sets a short-lived `oauth_state` cookie (CSRF protection) and re
 
 ### `GET /auth/github/callback?code=…&state=…`
 GitHub redirects here. The server checks `state` against the cookie, exchanges `code` for the
-GitHub profile, creates or updates the user, sets `pyplayground_token`, and redirects (`307`) to `/`.
+GitHub profile, creates or updates the user, starts a session (sets both cookies), and redirects
+(`307`) to `/`.
 
 | Status | Body (plain text) | When |
 |---|---|---|
@@ -299,8 +313,22 @@ GitHub profile, creates or updates the user, sets `pyplayground_token`, and redi
 | 400 | `Missing authorization code` | No `code` |
 | 500 | `Authentication failed` | Exchange with GitHub or saving the user failed |
 
+### `POST /auth/refresh`
+Swaps the refresh cookie for a new access token, and a new refresh token. Auth: the
+`pyplayground_refresh` cookie. Rate limit: strict.
+
+`200` → `{"message": "refreshed"}` with new cookies · `401` → `session_expired`, with both cookies
+deleted: the refresh token is unknown, expired, revoked or reused, so sign in again.
+
+Each refresh token works once. Presenting one that was already swapped:
+- **within 30 seconds** (two tabs refreshing together): a new access token, and the refresh
+  cookie set by the first response stays;
+- **later**: treated as a stolen copy. The whole sign-in is revoked, including the newer token.
+
 ### `POST /auth/logout`
-Clears the session cookie. Auth: none. `200` → `{"message": "logged out"}`.
+Ends the sign-in on the server (the refresh token and every earlier one stop working) and
+deletes both cookies. Other sign-ins (other browsers) stay. Auth: none.
+`200` → `{"message": "logged out"}`.
 
 ### `GET /api/me`
 The signed-in user. Auth: required.
@@ -310,5 +338,5 @@ The signed-in user. Auth: required.
 { "id": "cv3…", "login": "octocat", "email": "octocat@example.com", "avatarUrl": "https://avatars.githubusercontent.com/…" }
 ```
 
-`401` → `{"error":"authentication required"}`, `{"error":"invalid or expired token"}` or
+`401` → `unauthorized` (no cookie), `session_expired` (refresh and retry) or
 `{"error":"user not found"}`. `404` when `JWT_SECRET` is not set.

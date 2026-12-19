@@ -47,9 +47,10 @@ type PlaygroundHandler struct {
 //   - playground.html defines {{define "content"}}...{{end}} to fill that placeholder
 //
 // This is Go's template composition model — similar to "extends" in Jinja2 or "layouts" in Rails.
-func NewPlaygroundHandler(templateDir string, logger *slog.Logger) (*PlaygroundHandler, error) {
-	// filepath.Join handles OS-specific path separators (\ on Windows, / on Linux)
-	tmpl, err := template.ParseFiles(
+func NewPlaygroundHandler(templateDir string, assets *Assets, logger *slog.Logger) (*PlaygroundHandler, error) {
+	// filepath.Join handles OS-specific path separators (\ on Windows, / on Linux).
+	// Funcs must come before parsing: the templates call {{asset "..."}}.
+	tmpl, err := template.New("").Funcs(assets.FuncMap()).ParseFiles(
 		filepath.Join(templateDir, "base.html"),
 		filepath.Join(templateDir, "playground.html"),
 	)
