@@ -53,6 +53,7 @@ Snippet endpoints return a consistent body:
 |---|---|---|
 | 400 | `invalid_json` | Body isn't valid JSON |
 | 400 | `validation_error` | A field breaks a rule (see each endpoint) |
+| 403 | `forbidden` | The action isn't allowed for this snippet (sharing one without an owner) |
 | 404 | `not_found` | No snippet with that ID |
 | 500 | `internal_error` | Unexpected failure (details are logged, never returned) |
 
@@ -146,12 +147,14 @@ A snippet:
   "name": "fibonacci",
   "code": "def fib(n): ...",
   "description": "",
+  "shareId": "Xb2kQ9fLr0aZ",
   "createdAt": "2026-09-29T18:31:30Z",
   "updatedAt": "2026-09-29T18:31:30Z"
 }
 ```
 
 IDs are [xid](https://github.com/rs/xid) strings (20 characters, sortable by creation time).
+`shareId` is only present when the snippet has a public link (see [Share links](#share-links)).
 
 **Ownership.** Every snippet route identifies the caller from the session cookie, if any.
 
@@ -200,6 +203,54 @@ name, while `code` and `description` are always replaced.
 
 ### `DELETE /api/snippets/{id}`
 Deletes a snippet. Auth: optional. `204` (no body) · `404` (missing, or someone else's).
+
+---
+
+## Share links
+
+A signed-in owner can give one of their snippets a public link, `/s/{shareId}`, that anyone
+can open without an account.
+
+- The **share ID** is a random 12-character base62 string, separate from the snippet ID.
+  Snippet IDs (xids) can be predicted from one another; share IDs can't.
+- A link shows the snippet **as it is now**: later edits appear on the shared page.
+- Only snippets that **belong to a user** can be shared. Snippets saved without an account
+  can be edited by any signed-out visitor, so nobody could be in charge of their link.
+- **Unsharing** breaks the link for good. Sharing again makes a new, different link.
+
+### `POST /api/snippets/{id}/share`
+Shares a snippet, or returns its existing link. Auth: required (owner).
+
+```json
+{
+  "shareId": "Xb2kQ9fLr0aZ",
+  "url": "https://pyplayground.crowdpulse-labs.workers.dev/s/Xb2kQ9fLr0aZ",
+  "embedUrl": "https://pyplayground.crowdpulse-labs.workers.dev/embed/Xb2kQ9fLr0aZ"
+}
+```
+
+`200` → the link · `403` → `forbidden` (the snippet has no owner) ·
+`404` (missing, or someone else's).
+
+### `DELETE /api/snippets/{id}/share`
+Removes the public link. Auth: required (owner). Doing it twice is fine.
+`204` · `403` · `404`.
+
+### `GET /api/shared/{shareId}`
+The public view of a shared snippet. Auth: none. Never includes the snippet ID or owner ID.
+
+```json
+{
+  "shareId": "Xb2kQ9fLr0aZ",
+  "name": "fibonacci",
+  "code": "def fib(n): ...",
+  "description": "",
+  "author": { "login": "octocat", "avatarUrl": "https://avatars.githubusercontent.com/u/583231" },
+  "updatedAt": "2026-09-29T18:31:30Z"
+}
+```
+
+`200` · `404` → `not_found` (unknown, revoked or malformed share ID).
 
 ---
 

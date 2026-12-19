@@ -47,3 +47,10 @@ func Conflict(resource, id string) *AppError {
 		Message: fmt.Sprintf("%s conflict with id %s", resource, id),
 	}
 }
+
+func Forbidden(message string) *AppError {
+	return &AppError{
+		Err:     ErrForbidden,
+		Message: message,
+	}
+}

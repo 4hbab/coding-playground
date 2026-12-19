@@ -110,6 +110,36 @@ func (m *mockSnippetRepo) Delete(_ context.Context, id string) error {
 	return nil
 }
 
+func (m *mockSnippetRepo) SetShareID(_ context.Context, id string, shareID *string) error {
+	snippet, ok := m.snippets[id]
+	if !ok {
+		return apperror.NotFound("snippet", id)
+	}
+	if shareID != nil {
+		// Same rule as the unique index on share_id.
+		for _, other := range m.snippets {
+			if other.ShareID != nil && *other.ShareID == *shareID {
+				return apperror.Conflict("share link", *shareID)
+			}
+		}
+		slug := *shareID
+		shareID = &slug
+	}
+	snippet.ShareID = shareID
+	return nil
+}
+
+func (m *mockSnippetRepo) GetByShareID(_ context.Context, shareID string) (*model.SharedSnippet, error) {
+	for _, s := range m.snippets {
+		if s.ShareID != nil && *s.ShareID == shareID {
+			return &model.SharedSnippet{
+				ShareID: shareID, Name: s.Name, Code: s.Code, Description: s.Description, UpdatedAt: s.UpdatedAt,
+			}, nil
+		}
+	}
+	return nil, apperror.NotFound("shared snippet", shareID)
+}
+
 // =========================================================================
 // TEST HELPER
 // =========================================================================

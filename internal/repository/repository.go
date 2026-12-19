@@ -20,6 +20,12 @@ type SnippetRepository interface {
 	List(ctx context.Context, opts ListOptions) ([]model.Snippet, error)
 	Update(ctx context.Context, snippet *model.Snippet) error
 	Delete(ctx context.Context, id string) error
+
+	// SetShareID sets a snippet's public link slug, or clears it when shareID is nil.
+	// Returns a conflict error if another snippet already uses the slug.
+	SetShareID(ctx context.Context, id string, shareID *string) error
+	// GetByShareID returns the public view of the snippet shared under shareID.
+	GetByShareID(ctx context.Context, shareID string) (*model.SharedSnippet, error)
 }
 
 // UserRepository manages user persistence (backed by SQLite).
