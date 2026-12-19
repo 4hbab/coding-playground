@@ -34,9 +34,12 @@ for i in range(1, 6):
  * Returns a Promise that resolves when the editor is ready.
  *
  * @param {string} containerId - The DOM element ID to mount the editor in
+ * @param {object} [options]
+ * @param {string} [options.value] - Starting code (default: the welcome example)
+ * @param {boolean} [options.readOnly] - Show the code without letting it be edited
  * @returns {Promise<void>}
  */
-function initEditor(containerId) {
+function initEditor(containerId, options = {}) {
     return new Promise((resolve, reject) => {
         // Tell Monaco's AMD loader where to find its files
         require.config({
@@ -111,7 +114,8 @@ function initEditor(containerId) {
             // Create the editor
             const currentTheme = document.documentElement.getAttribute('data-theme');
             editor = monaco.editor.create(container, {
-                value: DEFAULT_CODE,
+                value: options.value ?? DEFAULT_CODE,
+                readOnly: Boolean(options.readOnly),
                 language: 'python',
                 theme: currentTheme === 'light' ? 'pyplayground-light' : 'pyplayground-dark',
                 fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', 'Consolas', monospace",

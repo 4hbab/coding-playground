@@ -1,0 +1,135 @@
+{{define "head"}}
+    <!-- Shared links are unlisted: don't put them in search results. -->
+    <meta name="robots" content="noindex">
+    {{with .Shared}}
+    <link rel="canonical" href="{{$.URL}}">
+    <!-- Open Graph / Twitter: the preview card shown when the link is pasted somewhere -->
+    <meta property="og:type" content="website">
+    <meta property="og:site_name" content="PyPlayground">
+    <meta property="og:title" content="{{.Name}}">
+    <meta property="og:description" content="{{$.Description}}">
+    <meta property="og:url" content="{{$.URL}}">
+    <meta property="og:image" content="{{$.ImageURL}}">
+    <meta property="og:image:width" content="1200">
+    <meta property="og:image:height" content="630">
+    <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:title" content="{{.Name}}">
+    <meta name="twitter:description" content="{{$.Description}}">
+    <meta name="twitter:image" content="{{$.ImageURL}}">
+    {{end}}
+{{end}}
+
+{{define "content"}}
+{{with .Shared}}
+<div class="share-page" id="share-page">
+    <header class="share-header">
+        <div class="share-meta">
+            <h1 class="share-title">{{.Name}}</h1>
+            <div class="share-byline">
+                {{with .Author}}
+                {{if .AvatarURL}}<img class="share-avatar" src="{{.AvatarURL}}" alt="" width="20" height="20">{{end}}
+                <span>by <strong>{{.Login}}</strong></span>
+                <span aria-hidden="true">·</span>
+                {{end}}
+                <span>Updated <time datetime="{{$.UpdatedISO}}">{{$.Updated}}</time></span>
+            </div>
+            {{if .Description}}<p class="share-description">{{.Description}}</p>{{end}}
+        </div>
+        <div class="share-actions">
+            <button id="copy-code-btn" class="action-btn" type="button" title="Copy the code">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                Copy code
+            </button>
+            <a href="/?fork={{.ShareID}}" class="action-btn" id="fork-link"
+                title="Open a copy in the playground to edit and save it">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round">
+                    <polyline points="16 18 22 12 16 6"></polyline>
+                    <polyline points="8 6 2 12 8 18"></polyline>
+                </svg>
+                Open in playground
+            </a>
+        </div>
+    </header>
+
+    <div class="playground-container share-container">
+        <div class="panel editor-panel">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="16 18 22 12 16 6"></polyline>
+                        <polyline points="8 6 2 12 8 18"></polyline>
+                    </svg>
+                    <span>Code</span>
+                    <span class="readonly-badge">read-only</span>
+                </div>
+                <div class="panel-actions">
+                    <button id="run-btn" class="run-btn" type="button"
+                        title="Run in your browser with Pyodide (Ctrl+Enter)">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                        </svg>
+                        <span>Run</span>
+                    </button>
+                </div>
+            </div>
+            <!-- The code as plain text: readable without JavaScript, and the editor's source. -->
+            <pre id="shared-code" class="shared-code">{{.Code}}</pre>
+            <div id="editor-container" class="editor-container" hidden></div>
+        </div>
+
+        <div class="resize-handle" aria-hidden="true"></div>
+
+        <div class="panel output-panel">
+            <div class="panel-header">
+                <div class="panel-title">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round">
+                        <polyline points="4 17 10 11 4 5"></polyline>
+                        <line x1="12" y1="19" x2="20" y2="19"></line>
+                    </svg>
+                    <span>Output</span>
+                    <span id="exec-time" class="exec-time" style="display:none"></span>
+                </div>
+                <div class="panel-actions">
+                    <div id="status-indicator" class="status-indicator">
+                        <span class="status-dot"></span>
+                        <span id="status-text">Ready</span>
+                    </div>
+                    <button id="clear-btn" class="action-btn" type="button" title="Clear output">Clear</button>
+                </div>
+            </div>
+            <div id="output-container" class="output-container">
+                <pre id="output" class="output-content"><span class="output-welcome">Press Run to run this code in your browser.
+Python loads the first time you press it (about 10 MB, then cached).
+</span></pre>
+            </div>
+        </div>
+    </div>
+</div>
+{{else}}
+<div class="share-missing">
+    <div class="share-missing-content">
+        <div class="share-missing-icon" aria-hidden="true">🔗</div>
+        <h1>This link doesn't work</h1>
+        <p>The snippet may have been deleted, or its owner turned off sharing.</p>
+        <a href="/" class="run-btn">Open the playground</a>
+    </div>
+</div>
+{{end}}
+{{end}}
+
+{{define "scripts"}}
+    {{if .Shared}}
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+    <script src="/static/js/editor.js"></script>
+    <script src="/static/js/pyodide-runner.js"></script>
+    {{end}}
+    <script src="/static/js/theme.js"></script>
+    <script src="/static/js/share-page.js"></script>
+{{end}}

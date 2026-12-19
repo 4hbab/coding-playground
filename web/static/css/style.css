@@ -103,6 +103,7 @@ body {
     display: flex;
     align-items: center;
     gap: 10px;
+    text-decoration: none;
 }
 
 .navbar-logo {
@@ -374,7 +375,8 @@ body {
 /* Narrow editor panel: drop the labels so the controls fit on fewer rows */
 @container editor (max-width: 600px) {
     .editor-panel .panel-title,
-    .save-btn .btn-label {
+    .save-btn .btn-label,
+    .share-btn .btn-label {
         display: none;
     }
 
@@ -444,6 +446,11 @@ body {
 .save-btn:hover {
     border-color: var(--accent-green);
     color: var(--accent-green);
+}
+
+.share-btn:hover {
+    border-color: var(--accent-purple);
+    color: var(--accent-purple);
 }
 
 .delete-btn:hover {
@@ -1135,5 +1142,205 @@ kbd {
 
     .auth-login-btn {
         padding: 6px 10px;
+    }
+}
+
+/* ===================================================================
+   Share Links — Share dialog, shared-snippet page, "link doesn't work" page
+   =================================================================== */
+
+[hidden] {
+    display: none !important;
+}
+
+a.action-btn,
+a.run-btn {
+    text-decoration: none;
+}
+
+/* --- Share dialog (playground) --- */
+.share-modal {
+    width: 480px;
+    max-width: calc(100vw - 32px);
+}
+
+.share-modal-desc {
+    margin-bottom: 16px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.share-modal-desc strong {
+    color: var(--text-primary);
+}
+
+.copy-row {
+    display: flex;
+    gap: 8px;
+}
+
+.copy-row .text-input {
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
+.share-note {
+    margin-top: 12px;
+    padding: 8px 10px;
+    border-left: 3px solid var(--accent-yellow);
+    border-radius: var(--radius-sm);
+    background: var(--bg-tertiary);
+    font-size: 12px;
+    color: var(--text-secondary);
+}
+
+/* --- Shared-snippet page --- */
+.share-page {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    height: 100%;
+}
+
+.share-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 4px 4px 0;
+}
+
+.share-meta {
+    min-width: 0;
+}
+
+.share-title {
+    font-size: 20px;
+    font-weight: 700;
+    color: var(--text-primary);
+    overflow-wrap: anywhere;
+}
+
+.share-byline {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+    font-size: 13px;
+    color: var(--text-secondary);
+}
+
+.share-byline strong {
+    color: var(--text-primary);
+    font-weight: 600;
+}
+
+.share-avatar {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+}
+
+.share-description {
+    margin-top: 6px;
+    max-width: 70ch;
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-secondary);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.share-actions {
+    display: flex;
+    gap: 8px;
+}
+
+.share-actions .action-btn {
+    padding: 7px 12px;
+    font-size: 13px;
+}
+
+.share-container {
+    flex: 1;
+    min-height: 0;
+}
+
+.readonly-badge {
+    padding: 1px 7px;
+    border: 1px solid var(--border-primary);
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+/* The code as plain text, until the editor replaces it */
+.shared-code {
+    flex: 1;
+    margin: 0;
+    padding: 12px 16px;
+    overflow: auto;
+    font-family: var(--font-mono);
+    font-size: 14px;
+    line-height: 22px;
+    color: var(--text-primary);
+    white-space: pre;
+    tab-size: 4;
+}
+
+.share-container .resize-handle {
+    cursor: default;
+}
+
+/* --- "This link doesn't work" page --- */
+.share-missing {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+}
+
+.share-missing-content {
+    max-width: 420px;
+    text-align: center;
+}
+
+.share-missing-icon {
+    font-size: 48px;
+    margin-bottom: 12px;
+}
+
+.share-missing h1 {
+    font-size: 22px;
+    margin-bottom: 8px;
+    color: var(--text-primary);
+}
+
+.share-missing p {
+    margin-bottom: 20px;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.share-missing .run-btn {
+    display: inline-flex;
+}
+
+@media (max-width: 768px) {
+    .main-content:has(.share-page) {
+        height: auto;
+        min-height: calc(100vh - 52px);
+    }
+
+    .share-container {
+        min-height: 70vh;
     }
 }

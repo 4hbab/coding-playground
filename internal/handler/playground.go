@@ -73,7 +73,8 @@ func NewPlaygroundHandler(templateDir string, logger *slog.Logger) (*PlaygroundH
 func (h *PlaygroundHandler) HandlePlayground(w http.ResponseWriter, r *http.Request) {
 	// Data we pass to the template (currently empty, but extensible)
 	data := map[string]interface{}{
-		"Title": "PyPlayground — Python Coding Playground",
+		"Title":      "PyPlayground — Python Coding Playground",
+		"Playground": true, // the full editor page: shortcuts, snippets, sign-in
 	}
 
 	// Set content type header BEFORE writing the body

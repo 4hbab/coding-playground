@@ -20,6 +20,9 @@ up while that Mac is on; otherwise you'll see an "offline" page)
 ### Server mode — the sandbox has no network and a time limit
 ![Server mode: output from a sandboxed run that was stopped by the time limit](screenshots/server-mode.png)
 
+### Share links — a public, read-only page for a snippet
+![Shared snippet page with a read-only editor, Run button and author byline](screenshots/share-page.png)
+
 ### Dark theme — code execution in the browser
 ![Dark theme with Python output](screenshots/dark-theme.png)
 
@@ -202,6 +205,26 @@ Other hardening for a public site:
   IDs can't be probed. Snippets saved without an account are a shared scratch space, and the
   UI says so.
 
+### Share links
+
+A signed-in user can share a saved snippet at `/s/{shareId}`. Anyone with the link can read
+the code and run it in their browser, and open a copy in the playground to edit.
+
+- **A separate random ID, not the snippet ID.** Snippet IDs are
+  [xids](https://github.com/rs/xid): a timestamp, machine ID, process ID and counter, so one
+  ID gives away its neighbours. The share ID is 12 random base62 characters (about 71 bits)
+  from `crypto/rand`, and turning sharing off and on again makes a new one, so an old link
+  stays dead.
+- **Only owned snippets can be shared.** A snippet saved without an account can be edited by
+  every signed-out visitor, so nobody could be in charge of its link.
+- **Shared pages only run code in the browser.** They never call `/api/execute`, so a link
+  that gets popular can't use up the server's sandboxes.
+- **Rendered on the server.** The page is HTML from a Go template, so the code is readable
+  without JavaScript and link previews (Open Graph tags) work. JavaScript then swaps the plain
+  text for a read-only Monaco editor. The CSP still blocks inline scripts, so the page passes
+  nothing to its scripts except through the DOM.
+- **Unlisted, not published.** Shared pages carry `noindex`, so they don't show up in search.
+
 ## ⚖️ Trade-offs
 
 - **Docker socket access is equivalent to root on the host.** The app needs it to start
@@ -222,6 +245,8 @@ Other hardening for a public site:
 - **Monaco and Pyodide come from public CDNs.** That keeps the repo small but means the page
   depends on cdnjs and jsDelivr. The CSP allows inline styles because Monaco injects them;
   inline scripts stay blocked.
+- **Share links show the snippet as it is now**, not a copy from when it was shared: later
+  edits show up on the shared page. Snapshots would need snippet versions.
 - **Hosted on a personal Mac** to keep it free: the site is up only while the Mac is on and awake.
 
 ## 🚧 What's not done
@@ -326,7 +351,7 @@ backups and troubleshooting: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 | `cmd/server/` | Entry point: reads settings, wires everything together |
 | `internal/server/` | Router, middleware order, graceful shutdown |
 | `internal/middleware/` | Request logging, rate limiting, client IP, security headers |
-| `internal/handler/` | HTTP handlers (pages, snippets, auth, execute, config, health) |
+| `internal/handler/` | HTTP handlers (pages, snippets, share links, auth, execute, config, health) |
 | `internal/service/` | Business rules for snippets and sign-in |
 | `internal/auth/` | GitHub OAuth, JWT tokens, auth middleware |
 | `internal/executor/` | The `Executor` interface; `docker/` holds the sandbox, pool and limits |

@@ -65,7 +65,16 @@ Snippet endpoints return a consistent body:
 ## Pages and health
 
 ### `GET /`
-The playground page (HTML). Auth: none.
+The playground page (HTML). Auth: none. `/?fork={shareId}` opens a copy of a shared snippet
+in the editor (unsaved).
+
+### `GET /s/{shareId}`
+The public page of a shared snippet (HTML): read-only editor, Run (in the browser, with
+Pyodide; this page never calls `/api/execute`), Copy code and Open in playground. Auth: none.
+The page carries Open Graph and Twitter Card tags for link previews and
+`<meta name="robots" content="noindex">`: shared links are unlisted, not published.
+
+`200` · `404` → an HTML "this link doesn't work" page (unknown, revoked or malformed ID).
 
 ### `GET /static/*`
 CSS and JavaScript files. Auth: none.

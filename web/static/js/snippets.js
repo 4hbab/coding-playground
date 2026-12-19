@@ -159,3 +159,69 @@ async function deleteSnippet(id) {
         return { success: false, error: `Failed to delete: ${err.message}` };
     }
 }
+
+// ===================================================================
+// SHARE LINKS
+// ===================================================================
+// A signed-in owner can give a snippet a public link (/s/{shareId}).
+// See docs/API.md "Share links".
+
+/** Read an API error message, falling back when the body isn't JSON. */
+async function apiError(response, fallback) {
+    try {
+        const body = await response.json();
+        return body.message || fallback;
+    } catch (err) {
+        return fallback;
+    }
+}
+
+/**
+ * Share a snippet (or get its existing link).
+ * @param {string} id - The snippet ID
+ * @returns {Promise<{success: boolean, share?: {shareId: string, url: string, embedUrl: string}, error?: string}>}
+ */
+async function shareSnippet(id) {
+    try {
+        const response = await fetch(`${API_BASE}/snippets/${encodeURIComponent(id)}/share`, { method: 'POST' });
+        if (!response.ok) {
+            return { success: false, error: await apiError(response, 'Failed to share snippet') };
+        }
+        return { success: true, share: await response.json() };
+    } catch (err) {
+        return { success: false, error: `Failed to share: ${err.message}` };
+    }
+}
+
+/**
+ * Turn off a snippet's public link. The old link stops working.
+ * @param {string} id - The snippet ID
+ * @returns {Promise<{success: boolean, error?: string}>}
+ */
+async function unshareSnippet(id) {
+    try {
+        const response = await fetch(`${API_BASE}/snippets/${encodeURIComponent(id)}/share`, { method: 'DELETE' });
+        if (!response.ok) {
+            return { success: false, error: await apiError(response, 'Failed to stop sharing') };
+        }
+        return { success: true };
+    } catch (err) {
+        return { success: false, error: `Failed to stop sharing: ${err.message}` };
+    }
+}
+
+/**
+ * Get the public view of a shared snippet.
+ * @param {string} shareId
+ * @returns {Promise<object|null>} null if the link doesn't exist (any more)
+ */
+async function getSharedSnippet(shareId) {
+    try {
+        const response = await fetch(`${API_BASE}/shared/${encodeURIComponent(shareId)}`);
+        if (!response.ok) return null;
+        return await response.json();
+    } catch (err) {
+        console.error('Failed to load shared snippet:', err);
+        return null;
+    }
+}
