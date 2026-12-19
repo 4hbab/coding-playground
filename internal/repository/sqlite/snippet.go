@@ -3,7 +3,9 @@ package sqlite
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rs/xid"
@@ -116,7 +118,7 @@ func (db *DB) GetByID(ctx context.Context, id string) (*model.Snippet, error) {
 	// QueryRowContext runs a SELECT and returns at most one row.
 	// The Scan() call reads column values into our struct fields.
 	err := db.conn.QueryRowContext(ctx,
-		`SELECT id, name, code, description, user_id, created_at, updated_at
+		`SELECT id, name, code, description, user_id, share_id, created_at, updated_at
 		 FROM snippets
 		 WHERE id = ?`,
 		id,
@@ -126,6 +128,7 @@ func (db *DB) GetByID(ctx context.Context, id string) (*model.Snippet, error) {
 		&snippet.Code,
 		&snippet.Description,
 		&snippet.UserID, // NULL scans into a nil pointer
+		&snippet.ShareID,
 		&snippet.CreatedAt,
 		&snippet.UpdatedAt,
 	)
@@ -192,7 +195,7 @@ func (db *DB) List(ctx context.Context, opts repository.ListOptions) ([]model.Sn
 		owner = opts.OwnerID
 	}
 	rows, err := db.conn.QueryContext(ctx,
-		`SELECT id, name, code, description, user_id, created_at, updated_at
+		`SELECT id, name, code, description, user_id, share_id, created_at, updated_at
 		 FROM snippets
 		 WHERE user_id IS ?
 		 ORDER BY created_at DESC
@@ -219,7 +222,7 @@ func (db *DB) List(ctx context.Context, opts repository.ListOptions) ([]model.Sn
 	for rows.Next() {
 		var s model.Snippet
 		if err := rows.Scan(
-			&s.ID, &s.Name, &s.Code, &s.Description, &s.UserID,
+			&s.ID, &s.Name, &s.Code, &s.Description, &s.UserID, &s.ShareID,
 			&s.CreatedAt, &s.UpdatedAt,
 		); err != nil {
 			return nil, fmt.Errorf("sqlite: scanning snippet row: %w", err)
@@ -302,4 +305,59 @@ func (db *DB) Delete(ctx context.Context, id string) error {
 	}
 
 	return nil
+}
+
+// SetShareID sets (or, with nil, clears) the public link slug of a snippet.
+// shared_at records when the current link was made.
+func (db *DB) SetShareID(ctx context.Context, id string, shareID *string) error {
+	var sharedAt any // NULL when unsharing
+	if shareID != nil {
+		sharedAt = time.Now()
+	}
+	result, err := db.conn.ExecContext(ctx,
+		`UPDATE snippets SET share_id = ?, shared_at = ? WHERE id = ?`,
+		shareID, sharedAt, id,
+	)
+	if err != nil {
+		// The unique index on share_id rejects a slug that is already taken.
+		if strings.Contains(err.Error(), "UNIQUE constraint failed") {
+			return apperror.Conflict("share link", *shareID)
+		}
+		return fmt.Errorf("sqlite: setting share id of snippet %s: %w", id, err)
+	}
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("sqlite: checking rows affected: %w", err)
+	}
+	if rowsAffected == 0 {
+		return apperror.NotFound("snippet", id)
+	}
+	return nil
+}
+
+// GetByShareID returns the public view of a shared snippet, with the owner's
+// GitHub login and avatar as the author. LEFT JOIN keeps the snippet readable
+// even if the owner's user row is missing.
+func (db *DB) GetByShareID(ctx context.Context, shareID string) (*model.SharedSnippet, error) {
+	var (
+		s                model.SharedSnippet
+		login, avatarURL sql.NullString
+	)
+	err := db.conn.QueryRowContext(ctx,
+		`SELECT s.share_id, s.name, s.code, s.description, s.updated_at, u.login, u.avatar_url
+		 FROM snippets s
+		 LEFT JOIN users u ON u.id = s.user_id
+		 WHERE s.share_id = ?`,
+		shareID,
+	).Scan(&s.ShareID, &s.Name, &s.Code, &s.Description, &s.UpdatedAt, &login, &avatarURL)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, apperror.NotFound("shared snippet", shareID)
+		}
+		return nil, fmt.Errorf("sqlite: getting shared snippet %s: %w", shareID, err)
+	}
+	if login.Valid {
+		s.Author = &model.Author{Login: login.String, AvatarURL: avatarURL.String}
+	}
+	return &s, nil
 }

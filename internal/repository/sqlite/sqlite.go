@@ -193,5 +193,40 @@ func (db *DB) migrate() error {
 		return fmt.Errorf("creating user_id index: %w", err)
 	}
 
+	// Public share links (added later): a random slug and when sharing started.
+	// SQLite can't add a UNIQUE column with ALTER TABLE, so a unique index enforces it.
+	// Many rows can have share_id NULL: SQLite treats NULLs as distinct in unique indexes.
+	for _, col := range []struct{ name, def string }{
+		{"share_id", "TEXT"},
+		{"shared_at", "DATETIME"},
+	} {
+		if err := db.addColumnIfMissing("snippets", col.name, col.def); err != nil {
+			return err
+		}
+	}
+	if _, err := db.conn.Exec(
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_snippets_share_id ON snippets(share_id)`,
+	); err != nil {
+		return fmt.Errorf("creating share_id index: %w", err)
+	}
+
+	return nil
+}
+
+// addColumnIfMissing adds a column to an existing table, for databases created
+// before the column existed. Table and column names come from code, never from input.
+func (db *DB) addColumnIfMissing(table, column, definition string) error {
+	var count int
+	if err := db.conn.QueryRow(
+		`SELECT COUNT(*) FROM pragma_table_info(?) WHERE name = ?`, table, column,
+	).Scan(&count); err != nil {
+		return fmt.Errorf("checking %s.%s column: %w", table, column, err)
+	}
+	if count > 0 {
+		return nil
+	}
+	if _, err := db.conn.Exec(fmt.Sprintf(`ALTER TABLE %s ADD COLUMN %s %s`, table, column, definition)); err != nil {
+		return fmt.Errorf("adding %s.%s column: %w", table, column, err)
+	}
 	return nil
 }

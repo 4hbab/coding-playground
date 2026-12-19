@@ -70,6 +70,9 @@ const (
 type SnippetService struct {
 	repo   repository.SnippetRepository
 	logger *slog.Logger
+
+	// newShareID makes public link slugs. A field so tests can force collisions.
+	newShareID func() (string, error)
 }
 
 // NewSnippetService creates a new SnippetService.
@@ -82,8 +85,9 @@ type SnippetService struct {
 // repository implementation to use (SQLite, Postgres, mock for tests).
 func NewSnippetService(repo repository.SnippetRepository, logger *slog.Logger) *SnippetService {
 	return &SnippetService{
-		repo:   repo,
-		logger: logger,
+		repo:       repo,
+		logger:     logger,
+		newShareID: NewShareID,
 	}
 }
 

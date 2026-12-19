@@ -134,6 +134,9 @@ func New(cfg Config, logger *slog.Logger, exec executor.Executor) (*Server, erro
 // POST   /api/snippets                 → Create snippet (OptionalAuth)
 // PUT    /api/snippets/{id}            → Update snippet (OptionalAuth)
 // DELETE /api/snippets/{id}            → Delete snippet (OptionalAuth)
+// POST   /api/snippets/{id}/share      → Make a public link (OptionalAuth; owner only)
+// DELETE /api/snippets/{id}/share      → Remove the public link (OptionalAuth; owner only)
+// GET    /api/shared/{shareId}         → Public view of a shared snippet
 // POST   /api/execute                  → Execute code (if Docker available)
 //
 // Every route is rate limited per client IP; /auth/* and /api/execute use the stricter limit.
@@ -209,6 +212,7 @@ func (s *Server) setupRoutes() error {
 	// === API Routes ===
 	snippetService := service.NewSnippetService(s.db, s.logger)
 	snippetHandler := handler.NewSnippetHandler(snippetService, s.logger)
+	shareHandler := handler.NewShareHandler(snippetService, s.config.publicURL(), s.logger)
 
 	s.router.Route("/api", func(r chi.Router) {
 		// Frontend configuration (which features are available)
@@ -255,7 +259,12 @@ func (s *Server) setupRoutes() error {
 			r.Post("/snippets", snippetHandler.HandleCreate)
 			r.Put("/snippets/{id}", snippetHandler.HandleUpdate)
 			r.Delete("/snippets/{id}", snippetHandler.HandleDelete)
+			r.Post("/snippets/{id}/share", shareHandler.HandleShare)
+			r.Delete("/snippets/{id}/share", shareHandler.HandleUnshare)
 		})
+
+		// Public view of a shared snippet: no sign-in, and it never depends on who asks.
+		r.Get("/shared/{shareId}", shareHandler.HandleGetShared)
 
 		// /api/execute only available when Docker executor is running
 		if s.exec != nil {
