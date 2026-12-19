@@ -65,6 +65,8 @@ function cacheElements() {
     elements.shareUrl = document.getElementById('share-url');
     elements.shareCopyUrl = document.getElementById('share-copy-url');
     elements.shareUnsavedNote = document.getElementById('share-unsaved-note');
+    elements.shareEmbed = document.getElementById('share-embed');
+    elements.shareCopyEmbed = document.getElementById('share-copy-embed');
     elements.shareOpen = document.getElementById('share-open');
     elements.shareStop = document.getElementById('share-stop');
 }
@@ -535,9 +537,19 @@ async function openShareModal() {
     elements.shareSnippetName.textContent = snippet ? snippet.name : 'this snippet';
     elements.shareUrl.value = result.share.url;
     elements.shareOpen.href = result.share.url;
+    elements.shareEmbed.value = embedCode(result.share.embedUrl, snippet ? snippet.name : 'Python snippet');
     elements.shareUnsavedNote.hidden = !snippet || snippet.code === getEditorCode();
     elements.shareModal.style.display = 'flex';
     elements.shareUrl.focus();
+}
+
+/** The <iframe> tag for putting a shared snippet on another website. */
+function embedCode(embedUrl, name) {
+    const attr = (value) => String(value)
+        .replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    return `<iframe src="${attr(embedUrl)}" title="${attr(name)} — PyPlayground" ` +
+        'width="100%" height="420" style="border:1px solid #30363d;border-radius:8px" ' +
+        'loading="lazy" allow="clipboard-write"></iframe>';
 }
 
 function closeShareModal() {
@@ -733,6 +745,8 @@ function setupEventListeners() {
     });
     elements.shareCopyUrl.addEventListener('click', () => copyText(elements.shareUrl.value, 'Link copied'));
     elements.shareUrl.addEventListener('focus', () => elements.shareUrl.select());
+    elements.shareCopyEmbed.addEventListener('click', () => copyText(elements.shareEmbed.value, 'Embed code copied'));
+    elements.shareEmbed.addEventListener('focus', () => elements.shareEmbed.select());
     elements.shareStop.addEventListener('click', stopSharing);
 
     // Theme toggle

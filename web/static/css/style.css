@@ -1344,3 +1344,137 @@ a.run-btn {
         min-height: 70vh;
     }
 }
+
+/* --- Embed (/embed/{shareId}, shown in other sites' iframes) --- */
+.embed-body {
+    height: 100vh;
+    overflow: hidden;
+    background: var(--bg-secondary);
+}
+
+.embed {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+}
+
+.embed-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 8px 6px 12px;
+    border-bottom: 1px solid var(--border-primary);
+    background: var(--bg-tertiary);
+}
+
+.embed-title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    text-decoration: none;
+}
+
+.embed-title:hover .embed-name {
+    text-decoration: underline;
+}
+
+.embed-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.embed-actions {
+    display: flex;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.embed-actions .run-btn {
+    padding: 5px 12px;
+    font-size: 12px;
+}
+
+.embed-editor,
+.embed-code {
+    flex: 3;
+    min-height: 80px;
+}
+
+.embed-code {
+    font-size: 13px;
+    line-height: 20px;
+}
+
+.embed-output {
+    display: flex;
+    flex-direction: column;
+    flex: 2;
+    min-height: 70px;
+    border-top: 1px solid var(--border-primary);
+    background: var(--bg-primary);
+}
+
+.embed-output-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 4px 12px;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--text-secondary);
+}
+
+.embed-status {
+    margin-left: auto;
+    font-weight: 400;
+    letter-spacing: 0;
+    text-transform: none;
+}
+
+.embed-output .output-container {
+    flex: 1;
+}
+
+.embed-output .output-content {
+    padding: 4px 12px 8px;
+    font-size: 13px;
+}
+
+.embed-footer {
+    padding: 4px 12px;
+    border-top: 1px solid var(--border-primary);
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: var(--bg-tertiary);
+}
+
+.embed-footer a {
+    color: var(--accent-blue);
+}
+
+.embed-body .share-missing h1 {
+    font-size: 16px;
+}
+
+/* Share dialog: the embed code */
+.share-embed-code {
+    width: 100%;
+    margin-top: 0;
+    resize: none;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    line-height: 1.5;
+}
+
+.share-modal .input-label + .copy-row,
+.share-modal .share-embed-row {
+    margin-bottom: 14px;
+}

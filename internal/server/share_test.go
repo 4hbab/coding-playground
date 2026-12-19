@@ -182,3 +182,46 @@ func TestSharePage(t *testing.T) {
 		assert.Equal(t, "DENY", rr.Header().Get("X-Frame-Options"))
 	})
 }
+
+func TestEmbed(t *testing.T) {
+	s, alice, _, _ := shareTestServer(t)
+	slug := shareSnippet(t, s, alice, createSnippet(t, s, alice, `{"name":"Embedded <b>","code":"print('</pre><script>x</script>')"}`))
+
+	t.Run("any site may frame the embed", func(t *testing.T) {
+		rr := s.do(http.MethodGet, "/embed/"+slug, nil, nil)
+		require.Equal(t, http.StatusOK, rr.Code)
+		csp := rr.Header().Get("Content-Security-Policy")
+		assert.Contains(t, csp, "frame-ancestors *")
+		assert.Contains(t, csp, "default-src 'none'", "the rest of the policy still applies")
+		assert.Empty(t, rr.Header().Get("X-Frame-Options"))
+
+		page := rr.Body.String()
+		assert.Contains(t, page, `data-theme="dark"`)
+		assert.Contains(t, page, `href="https://play.example.dev/s/`+slug+`" target="_blank"`)
+		assert.Contains(t, page, "Embedded &lt;b&gt;")
+		assert.NotContains(t, page, "<script>x</script>")
+		assert.NotContains(t, page, "ZgotmplZ")
+	})
+
+	t.Run("the embedding site can pick the theme, and nothing else", func(t *testing.T) {
+		assert.Contains(t, s.do(http.MethodGet, "/embed/"+slug+"?theme=light", nil, nil).Body.String(), `data-theme="light"`)
+		page := s.do(http.MethodGet, "/embed/"+slug+`?theme="><script>`, nil, nil).Body.String()
+		assert.Contains(t, page, `data-theme="dark"`)
+		assert.NotContains(t, page, `"><script>`)
+	})
+
+	t.Run("dead links get a framable 404", func(t *testing.T) {
+		rr := s.do(http.MethodGet, "/embed/AAAAAAAAAAAA", nil, nil)
+		assert.Equal(t, http.StatusNotFound, rr.Code)
+		assert.Contains(t, rr.Body.String(), "This snippet isn't available")
+		assert.Contains(t, rr.Header().Get("Content-Security-Policy"), "frame-ancestors *")
+	})
+
+	t.Run("no other page may be framed", func(t *testing.T) {
+		for _, path := range []string{"/", "/s/" + slug, "/api/shared/" + slug, "/healthz"} {
+			rr := s.do(http.MethodGet, path, nil, nil)
+			assert.Contains(t, rr.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'", path)
+			assert.Equal(t, "DENY", rr.Header().Get("X-Frame-Options"), path)
+		}
+	})
+}

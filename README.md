@@ -224,6 +224,11 @@ the code and run it in their browser, and open a copy in the playground to edit.
   text for a read-only Monaco editor. The CSP still blocks inline scripts, so the page passes
   nothing to its scripts except through the DOM.
 - **Unlisted, not published.** Shared pages carry `noindex`, so they don't show up in search.
+- **Embeds.** `/embed/{shareId}` is a compact version for other sites' iframes, where readers
+  can edit and run the code without saving anything. It is the only route that allows
+  framing (`frame-ancestors *`), added by a middleware on that route alone: the page has no
+  sign-in and no server-side actions, so clickjacking has nothing to aim at. A test checks
+  that every other page still refuses to be framed.
 
 ## ⚖️ Trade-offs
 
