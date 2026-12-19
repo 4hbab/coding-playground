@@ -131,6 +131,8 @@ Then open the URL, run code in both modes, and sign in with GitHub.
   Energy) → **Prevent automatic sleeping when the display is off** (on power), or run
   `caffeinate -dims` in a terminal and leave it open.
 - While the Mac sleeps or is off, visitors get the Worker's "offline" page; nothing else breaks.
+  Shared snippet pages (`/s/…`, `/embed/…`) that were opened recently at that Cloudflare
+  location are served from the Worker's cache instead (marked `x-pyplayground-offline-copy: 1`).
 
 ## Day-to-day
 

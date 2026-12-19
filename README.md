@@ -5,7 +5,8 @@ to WebAssembly by [Pyodide](https://pyodide.org)) or **on the server** in a lock
 container, and you switch between the two with one click.
 
 **Live:** <https://pyplayground.crowdpulse-labs.workers.dev> (hosted on a personal Mac, so it's
-up while that Mac is on; otherwise you'll see an "offline" page)
+up while that Mac is on; otherwise you'll see an "offline" page, though shared snippet links
+keep working from the Worker's cache)
 
 - [Screenshots](#-screenshots)
 - [Architecture](#-architecture)
@@ -253,6 +254,11 @@ the code and run it in their browser, and open a copy in the playground to edit.
 - **Share links show the snippet as it is now**, not a copy from when it was shared: later
   edits show up on the shared page. Snapshots would need snippet versions.
 - **Hosted on a personal Mac** to keep it free: the site is up only while the Mac is on and awake.
+  Shared snippets are the exception: the Worker keeps a copy of each shared page (and the
+  static files it needs) it has served, and serves that copy only when the app can't be
+  reached. It still asks the app first every time, so nothing is stale while the Mac is on.
+  The cache is per Cloudflare location and copies last a day, so a link revoked while the Mac
+  is off can stay visible in places that had a copy, for up to a day.
 
 ## 🚧 What's not done
 
@@ -363,7 +369,7 @@ backups and troubleshooting: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 | `internal/repository/` | Storage interfaces; `sqlite/` holds the SQLite implementation and migrations |
 | `internal/model/`, `internal/apperror/` | Data types and domain errors |
 | `web/templates/`, `web/static/` | HTML templates, CSS and JavaScript (including the Pyodide worker) |
-| `worker/` | Cloudflare Worker: the public entry point, forwards to the app through Workers VPC |
+| `worker/` | Cloudflare Worker: the public entry point, forwards to the app through Workers VPC, keeps offline copies of shared pages |
 | `docs/API.md`, `docs/DEPLOY.md` | HTTP API specification; deployment guide |
 
 ## 🧠 Go concepts covered
