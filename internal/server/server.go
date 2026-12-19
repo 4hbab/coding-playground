@@ -161,7 +161,8 @@ func (s *Server) setupRoutes() error {
 
 	// === Static Files ===
 	fileServer := http.FileServer(http.Dir(s.config.StaticDir))
-	s.router.Handle("/static/*", http.StripPrefix("/static/", fileServer))
+	// Revalidate: browsers must check for a newer version before reusing a file.
+	s.router.Handle("/static/*", middleware.Revalidate(http.StripPrefix("/static/", fileServer)))
 
 	// === Page Routes ===
 	playgroundHandler, err := handler.NewPlaygroundHandler(s.config.TemplateDir, s.logger)
