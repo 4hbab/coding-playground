@@ -93,7 +93,10 @@ nothing to trick a visitor into clicking. Every other route keeps `frame-ancesto
 `200` · `404` → a small "isn't available" page (also framable).
 
 ### `GET /static/*`
-CSS and JavaScript files. Auth: none.
+CSS, JavaScript and image files. Auth: none. Sent with `Cache-Control: no-cache`, so browsers
+check for a newer version before reusing a cached copy; unchanged files get a `304` with no
+body (`If-Modified-Since`). Without this, a browser could pair a new page with old
+JavaScript after a deploy.
 
 ### `GET /healthz`
 Liveness check used by Docker Compose. Auth: none.

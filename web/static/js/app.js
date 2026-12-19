@@ -39,6 +39,8 @@ function cacheElements() {
     elements.runBtn = document.getElementById('run-btn');
     elements.clearBtn = document.getElementById('clear-btn');
     elements.saveBtn = document.getElementById('save-btn');
+    elements.saveBtnLabel = document.querySelector('#save-btn .btn-label');
+    elements.saveAsBtn = document.getElementById('save-as-btn');
     elements.deleteBtn = document.getElementById('delete-btn');
     elements.output = document.getElementById('output');
     elements.outputContainer = document.getElementById('output-container');
@@ -66,6 +68,14 @@ function cacheElements() {
     elements.shareCopyUrl = document.getElementById('share-copy-url');
     elements.shareUnsavedNote = document.getElementById('share-unsaved-note');
     elements.shareEmbed = document.getElementById('share-embed');
+    elements.shareSaveChanges = document.getElementById('share-save-changes');
+    elements.shareHelpModal = document.getElementById('share-help-modal');
+    elements.shareHelpTitle = document.getElementById('share-help-title');
+    elements.shareHelpText = document.getElementById('share-help-text');
+    elements.shareHelpSignin = document.getElementById('share-help-signin');
+    elements.shareHelpAction = document.getElementById('share-help-action');
+    elements.shareHelpDismiss = document.getElementById('share-help-dismiss');
+    elements.shareHelpClose = document.getElementById('share-help-close');
     elements.shareCopyEmbed = document.getElementById('share-copy-embed');
     elements.shareOpen = document.getElementById('share-open');
     elements.shareStop = document.getElementById('share-stop');
@@ -112,8 +122,12 @@ document.addEventListener('DOMContentLoaded', async function () {
     // 9. Check authentication status (renders login button or avatar)
     await checkAuthStatus();
 
-    // 10. Opened from a shared page's "Open in playground"? Load that code.
+    // 10. Back from signing in? Put the code from before back in the editor.
+    restoreDraft();
+
+    // 11. Opened from a shared page's "Open in playground"? Load that code.
     await openForkFromURL();
+    updateSaveState();
 });
 
 // ===================================================================
@@ -393,7 +407,47 @@ function showToast(message, type) {
 // SNIPPET MANAGEMENT UI
 // ===================================================================
 
-// refreshSnippetList is now ASYNC because getSnippets() calls the server API.
+// THE CURRENT SNIPPET
+// The editor is either attached to a saved snippet or holds new code:
+//   - attached: Save writes the changes back to that snippet (PUT), and
+//     "Save as new" makes a copy under a new name;
+//   - new code: Save asks for a name and creates a snippet (POST).
+// currentSnippet holds the snippet as it was last saved, so comparing it with
+// the editor tells us whether there are unsaved changes.
+let currentSnippet = null; // {id, name, description, code, shareId?} or null
+
+/** The code that counts as "nothing to lose": the saved code, or the starting example. */
+function baselineCode() {
+    return currentSnippet ? currentSnippet.code : DEFAULT_CODE;
+}
+
+function hasUnsavedChanges() {
+    return getEditorCode() !== baselineCode();
+}
+
+/** Attach the editor to a saved snippet (or detach it, with null). */
+function setCurrentSnippet(snippet) {
+    currentSnippet = snippet
+        ? { id: snippet.id, name: snippet.name, description: snippet.description || '', code: snippet.code, shareId: snippet.shareId }
+        : null;
+    elements.snippetSelect.value = currentSnippet ? currentSnippet.id : '';
+    updateSaveState();
+}
+
+/** Show on the Save buttons whether there's anything to save. */
+function updateSaveState() {
+    const attached = currentSnippet !== null;
+    const dirty = attached && hasUnsavedChanges();
+
+    elements.saveBtn.classList.toggle('dirty', dirty);
+    elements.saveBtnLabel.textContent = attached && !dirty ? 'Saved' : 'Save';
+    elements.saveBtn.title = attached
+        ? (dirty ? `Save changes to "${currentSnippet.name}" (Ctrl+S)` : `"${currentSnippet.name}" has no unsaved changes`)
+        : 'Save as a new snippet (Ctrl+S)';
+    elements.saveAsBtn.hidden = !attached;
+}
+
+// refreshSnippetList is ASYNC because getSnippets() calls the server API.
 //
 // ASYNC/AWAIT:
 // When a function is marked `async`, it always returns a Promise.
@@ -418,35 +472,80 @@ async function refreshSnippetList() {
         option.textContent = s.name;
         select.appendChild(option);
     });
+
+    // Keep the current snippet selected. If it's no longer listed (deleted, or
+    // the user signed out), the editor's code becomes new, unsaved code.
+    if (currentSnippet && !snippets.some(s => s.id === currentSnippet.id)) {
+        setCurrentSnippet(null);
+    } else {
+        select.value = currentSnippet ? currentSnippet.id : '';
+    }
 }
 
-// openSaveModal shows the save dialog — but if the user isn't logged in
-// and auth is available, we first prompt them to sign in.
+/** Save button and Ctrl+S: update the current snippet, or create one. */
+async function handleSave() {
+    if (!currentSnippet) {
+        await openSaveModal();
+        return;
+    }
+    if (!hasUnsavedChanges()) {
+        showToast(`"${currentSnippet.name}" is already saved`, 'success');
+        return;
+    }
+    await saveChanges();
+}
+
+/** Write the editor's code back to the current snippet. Returns true on success. */
+async function saveChanges() {
+    const { id, name, description } = currentSnippet;
+    const result = await updateSnippet(id, { name, code: getEditorCode(), description });
+
+    if (result.success) {
+        setCurrentSnippet(result.snippet);
+        showToast(`Saved "${name}"`, 'success');
+        return true;
+    }
+    if (result.notFound) {
+        // Deleted elsewhere, or no longer ours (e.g. signed out in another tab).
+        // Keep the code in the editor so nothing is lost.
+        setCurrentSnippet(null);
+        await refreshSnippetList();
+        showToast(`"${name}" doesn't exist any more. Save it as a new snippet.`, 'error');
+        return false;
+    }
+    showToast(result.error, 'error');
+    return false;
+}
+
+// What to do after the save dialog creates a snippet (e.g. open the share dialog).
+let afterSave = null;
+
+// openSaveModal shows the save dialog for a NEW snippet — but if the user isn't
+// logged in and auth is available, we first prompt them to sign in.
 // If they choose "Save without account", we proceed to the normal save modal.
-async function openSaveModal() {
-    // If auth is available and user is NOT logged in, show sign-in prompt first
+async function openSaveModal({ suggestedName = '', then = null } = {}) {
     if (authAvailable && !isLoggedIn()) {
         const choice = await showSignInPrompt();
         if (choice === 'cancel') return;
-        // choice === 'anonymous' → fall through to normal save
-        // choice === 'signin' → page already redirected to GitHub OAuth
     }
 
+    afterSave = then;
     elements.saveModal.style.display = 'flex';
-    elements.snippetName.value = '';
+    elements.snippetName.value = suggestedName;
     elements.snippetName.focus();
+    elements.snippetName.select();
+}
+
+/** "Save as new": a copy of the editor's code under a new name. */
+function saveAsNew() {
+    openSaveModal({ suggestedName: currentSnippet ? `${currentSnippet.name} (copy)` : '' });
 }
 
 function closeSaveModal() {
     elements.saveModal.style.display = 'none';
+    afterSave = null;
 }
 
-// confirmSave is now ASYNC because saveSnippet() calls the server API.
-//
-// TRY/CATCH WITH ASYNC:
-// With async/await, errors are handled using try/catch (just like synchronous code).
-// If the fetch() fails or the server returns an error, it goes to the catch block.
-// This is much cleaner than .then().catch() chains.
 async function confirmSave() {
     const name = elements.snippetName.value.trim();
     if (!name) {
@@ -454,15 +553,15 @@ async function confirmSave() {
         return;
     }
 
-    const code = getEditorCode();
-    const result = await saveSnippet(name, code);
+    const result = await saveSnippet(name, getEditorCode());
 
     if (result.success) {
         showToast(`Snippet "${name}" saved!`, 'success');
+        setCurrentSnippet(result.snippet);
         await refreshSnippetList();
-        // Keep the new snippet selected, so it can be shared or deleted right away.
-        elements.snippetSelect.value = result.snippet.id;
+        const then = afterSave;
         closeSaveModal();
+        if (then) await then();
     } else {
         showToast(result.error, 'error');
     }
@@ -470,30 +569,41 @@ async function confirmSave() {
 
 async function loadSelectedSnippet() {
     const id = elements.snippetSelect.value;
-    if (!id) return;
+    const keepSelection = () => { elements.snippetSelect.value = currentSnippet ? currentSnippet.id : ''; };
+
+    if (!id) {
+        keepSelection(); // the placeholder isn't a snippet
+        return;
+    }
+    if (hasUnsavedChanges() && !confirm('Discard the unsaved changes in the editor?')) {
+        keepSelection();
+        return;
+    }
 
     const snippet = await loadSnippet(id);
     if (snippet) {
         setEditorCode(snippet.code);
+        setCurrentSnippet(snippet);
         showToast(`Loaded "${snippet.name}"`, 'success');
+    } else {
+        showToast("That snippet doesn't exist any more", 'error');
+        await refreshSnippetList();
     }
 }
 
 async function deleteSelectedSnippet() {
-    const id = elements.snippetSelect.value;
-    if (!id) {
+    if (!currentSnippet) {
         showToast('Select a snippet to delete', 'error');
         return;
     }
 
-    // Fetch the snippet name for the confirmation dialog.
-    // We need to await this since loadSnippet is now async.
-    const snippet = await loadSnippet(id);
-    if (snippet && confirm(`Delete snippet "${snippet.name}"?`)) {
+    const { id, name } = currentSnippet;
+    if (confirm(`Delete snippet "${name}"?`)) {
         const result = await deleteSnippet(id);
         if (result.success) {
-            showToast(`Deleted "${snippet.name}"`, 'success');
-            elements.snippetSelect.value = '';
+            showToast(`Deleted "${name}"`, 'success');
+            // The code stays in the editor as new, unsaved code.
+            setCurrentSnippet(null);
             await refreshSnippetList();
         } else {
             showToast(result.error, 'error');
@@ -512,35 +622,115 @@ let sharingSnippetId = null;  // snippet shown in the share modal
 let stopSharingArmed = false; // "Stop sharing" needs a second click
 
 async function openShareModal() {
-    const id = elements.snippetSelect.value;
-    if (!id) {
-        showToast('Save the snippet (or load one) to share it', 'error');
-        return;
-    }
-    if (!authAvailable) {
-        showToast('Sharing needs GitHub sign-in, which isn\'t set up on this server', 'error');
-        return;
-    }
+    // Explain what's missing in a dialog, with the next step as a button.
     if (!isLoggedIn()) {
-        showToast('Sign in with GitHub to share your snippets', 'error');
+        showSignInToShare();
+        return;
+    }
+    if (!currentSnippet) {
+        showShareHelp({
+            title: 'Save it first',
+            text: 'A share link points to a saved snippet. Save the code in the editor, ' +
+                'and the link is created right after.',
+            action: { label: 'Save and share', run: () => openSaveModal({ then: openShareModal }) },
+        });
         return;
     }
 
-    const [result, snippet] = await Promise.all([shareSnippet(id), loadSnippet(id)]);
+    const snippet = currentSnippet;
+    const result = await shareSnippet(snippet.id);
     if (!result.success) {
-        showToast(result.error, 'error');
+        // The session may have expired since the page loaded (sign-ins last an hour).
+        await checkAuthStatus();
+        if (!isLoggedIn()) {
+            showSignInToShare();
+        } else {
+            showToast(result.error, 'error');
+        }
         return;
     }
 
-    sharingSnippetId = id;
+    sharingSnippetId = snippet.id;
     resetStopSharingButton();
-    elements.shareSnippetName.textContent = snippet ? snippet.name : 'this snippet';
+    elements.shareSnippetName.textContent = snippet.name;
     elements.shareUrl.value = result.share.url;
     elements.shareOpen.href = result.share.url;
-    elements.shareEmbed.value = embedCode(result.share.embedUrl, snippet ? snippet.name : 'Python snippet');
-    elements.shareUnsavedNote.hidden = !snippet || snippet.code === getEditorCode();
+    elements.shareEmbed.value = embedCode(result.share.embedUrl, snippet.name);
+    elements.shareUnsavedNote.hidden = !hasUnsavedChanges();
     elements.shareModal.style.display = 'flex';
     elements.shareUrl.focus();
+}
+
+function showSignInToShare() {
+    showShareHelp({
+        title: 'Sign in to share',
+        text: 'Share links are for snippets saved to your account, so only you can change ' +
+            'them or turn the link off. Sign in with GitHub, then save your snippet and share it. ' +
+            'The code in the editor is kept while you sign in.',
+        signIn: true,
+    });
+}
+
+/**
+ * The "why can't I share yet" dialog.
+ * @param {{title: string, text: string, signIn?: boolean, action?: {label: string, run: Function}}} help
+ */
+function showShareHelp({ title, text, signIn = false, action = null }) {
+    elements.shareHelpTitle.textContent = title;
+    elements.shareHelpText.textContent = text;
+    elements.shareHelpSignin.hidden = !signIn;
+    elements.shareHelpAction.hidden = !action;
+    elements.shareHelpAction.textContent = action ? action.label : '';
+    elements.shareHelpAction.onclick = action
+        ? () => { closeShareHelp(); action.run(); }
+        : null;
+    elements.shareHelpModal.style.display = 'flex';
+    (action ? elements.shareHelpAction : signIn ? elements.shareHelpSignin : elements.shareHelpDismiss).focus();
+}
+
+function closeShareHelp() {
+    elements.shareHelpModal.style.display = 'none';
+}
+
+/** "Save changes" inside the share dialog: the link then shows the editor's code. */
+async function saveChangesFromShareDialog() {
+    if (currentSnippet && await saveChanges()) {
+        elements.shareUnsavedNote.hidden = true;
+    }
+}
+
+// ===================================================================
+// KEEPING THE EDITOR'S CODE ACROSS SIGN-IN
+// ===================================================================
+// Signing in leaves the page (GitHub, then back to /). Without this, the code
+// in the editor would be replaced by the starting example on return.
+
+const DRAFT_KEY = 'pyplayground_draft';
+
+/** Remember the editor's code if it has unsaved work. Called before sign-in. */
+function stashDraft() {
+    if (!hasUnsavedChanges()) return;
+    try {
+        sessionStorage.setItem(DRAFT_KEY, getEditorCode());
+    } catch (err) {
+        // Storage unavailable: the draft is lost, as before
+    }
+}
+
+/** Put a remembered draft back in the editor (once). */
+function restoreDraft() {
+    let draft = null;
+    try {
+        draft = sessionStorage.getItem(DRAFT_KEY);
+        sessionStorage.removeItem(DRAFT_KEY);
+    } catch (err) {
+        return;
+    }
+    if (draft) {
+        setEditorCode(draft);
+        updateSaveState();
+        showToast('Your code from before signing in is back in the editor', 'success');
+    }
 }
 
 /** The <iframe> tag for putting a shared snippet on another website. */
@@ -609,8 +799,9 @@ async function openForkFromURL() {
         showToast('That shared snippet isn\'t available any more', 'error');
         return;
     }
-    elements.snippetSelect.value = '';
+    setCurrentSnippet(null);
     setEditorCode(shared.code);
+    updateSaveState();
     showToast(`Opened a copy of "${shared.name}". Save it to keep it.`, 'success');
 }
 
@@ -720,7 +911,8 @@ function setupEventListeners() {
     });
 
     // Save snippet
-    elements.saveBtn.addEventListener('click', openSaveModal);
+    elements.saveBtn.addEventListener('click', handleSave);
+    elements.saveAsBtn.addEventListener('click', saveAsNew);
     elements.saveConfirm.addEventListener('click', confirmSave);
     elements.saveCancel.addEventListener('click', closeSaveModal);
     elements.saveModalClose.addEventListener('click', closeSaveModal);
@@ -748,6 +940,30 @@ function setupEventListeners() {
     elements.shareCopyEmbed.addEventListener('click', () => copyText(elements.shareEmbed.value, 'Embed code copied'));
     elements.shareEmbed.addEventListener('focus', () => elements.shareEmbed.select());
     elements.shareStop.addEventListener('click', stopSharing);
+    elements.shareSaveChanges.addEventListener('click', saveChangesFromShareDialog);
+    elements.shareHelpClose.addEventListener('click', closeShareHelp);
+    elements.shareHelpDismiss.addEventListener('click', closeShareHelp);
+    elements.shareHelpModal.addEventListener('click', (e) => {
+        if (e.target === elements.shareHelpModal) closeShareHelp();
+    });
+
+    // Save-state indicator follows every edit.
+    const editor = getEditorInstance();
+    if (editor) editor.onDidChangeModelContent(updateSaveState);
+
+    // Any "Sign in" link leaves the page: keep the editor's code for the return.
+    let leavingToSignIn = false;
+    document.addEventListener('click', (e) => {
+        if (e.target.closest('a[href="/auth/github/login"]')) {
+            stashDraft();
+            leavingToSignIn = true; // the code is kept, so no "leave page?" warning
+        }
+    }, true);
+
+    // Warn before leaving with unsaved changes to a saved snippet.
+    window.addEventListener('beforeunload', (e) => {
+        if (!leavingToSignIn && currentSnippet && hasUnsavedChanges()) e.preventDefault();
+    });
 
     // Theme toggle
     initThemeToggle();
@@ -777,9 +993,9 @@ function setupEventListeners() {
         }
 
         // Ctrl+S — Save snippet
-        if (e.ctrlKey && e.key === 's') {
+        if ((e.ctrlKey || e.metaKey) && e.key === 's') {
             e.preventDefault();
-            openSaveModal();
+            handleSave();
         }
 
         // Ctrl+L — Clear output
@@ -794,6 +1010,7 @@ function setupEventListeners() {
             elements.shortcutsModal.style.display = 'none';
             closeSaveModal();
             closeShareModal();
+            closeShareHelp();
         }
     });
 

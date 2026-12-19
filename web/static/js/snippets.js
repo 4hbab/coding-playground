@@ -101,6 +101,36 @@ async function saveSnippet(name, code) {
 }
 
 /**
+ * Save changes to an existing snippet (PUT replaces name, code and description,
+ * so pass the current description to keep it).
+ *
+ * @param {string} id - The snippet ID
+ * @param {{name: string, code: string, description: string}} fields
+ * @returns {Promise<{success: boolean, snippet?: object, notFound?: boolean, error?: string}>}
+ */
+async function updateSnippet(id, { name, code, description }) {
+    try {
+        const response = await fetch(`${API_BASE}/snippets/${encodeURIComponent(id)}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, code, description }),
+        });
+
+        if (!response.ok) {
+            return {
+                success: false,
+                notFound: response.status === 404,
+                error: await apiError(response, 'Failed to save changes'),
+            };
+        }
+
+        return { success: true, snippet: await response.json() };
+    } catch (err) {
+        return { success: false, error: `Failed to save: ${err.message}` };
+    }
+}
+
+/**
  * Load a snippet by its ID from the server.
  *
  * URL PARAMETERS:

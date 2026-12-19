@@ -269,7 +269,10 @@ the code and run it in their browser, and open a copy in the playground to edit.
 - **Snippet request bodies have no size cap** (only `/api/execute` does); the 100,000-character
   code rule is checked after the body is read.
 - **No end-to-end browser tests in CI.** The UI was checked with headless Chrome by hand.
-- **No session refresh**: the 1-hour token expires and you sign in again.
+- **No session refresh**: the 1-hour token expires and you sign in again. The page doesn't
+  notice the expiry until it's reloaded: in the meantime it still shows you as signed in, and
+  saving a *new* snippet creates one without an owner. (Updating your own snippets fails
+  safely, and the Share button re-checks the session.)
 - **UI text isn't translatable**; it's written directly in the HTML and JS.
 - **No backups** of the SQLite database, and no metrics beyond logs.
 - **Removing a used container happens before the response is sent**, which adds to each

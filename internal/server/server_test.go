@@ -91,6 +91,19 @@ func TestServer(t *testing.T) {
 		assert.Empty(t, rr.Header().Get("Strict-Transport-Security"), "no HSTS on plain http")
 	})
 
+	t.Run("static files must be revalidated, and unchanged ones cost a 304", func(t *testing.T) {
+		s := newTestServer(t, Config{}, nil)
+		rr := s.do(http.MethodGet, "/static/js/app.js", nil, nil)
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "no-cache", rr.Header().Get("Cache-Control"))
+		lastModified := rr.Header().Get("Last-Modified")
+		require.NotEmpty(t, lastModified)
+
+		rr = s.do(http.MethodGet, "/static/js/app.js", nil, map[string]string{"If-Modified-Since": lastModified})
+		assert.Equal(t, http.StatusNotModified, rr.Code)
+		assert.Empty(t, rr.Body.String())
+	})
+
 	t.Run("an https public URL turns on HSTS", func(t *testing.T) {
 		s := newTestServer(t, Config{PublicURL: "https://pyplayground.example.workers.dev"}, nil)
 		rr := s.do(http.MethodGet, "/", nil, nil)

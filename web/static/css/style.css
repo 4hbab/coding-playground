@@ -376,6 +376,7 @@ body {
 @container editor (max-width: 600px) {
     .editor-panel .panel-title,
     .save-btn .btn-label,
+    .save-as-btn .btn-label,
     .share-btn .btn-label {
         display: none;
     }
@@ -446,6 +447,33 @@ body {
 .save-btn:hover {
     border-color: var(--accent-green);
     color: var(--accent-green);
+}
+
+/* Unsaved changes: a dot on the Save button */
+.save-btn {
+    position: relative;
+}
+
+.save-btn.dirty {
+    color: var(--text-primary);
+    border-color: var(--accent-yellow);
+}
+
+.save-btn.dirty::after {
+    content: '';
+    position: absolute;
+    top: -3px;
+    right: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent-yellow);
+    box-shadow: 0 0 0 2px var(--bg-secondary);
+}
+
+.save-as-btn:hover {
+    border-color: var(--accent-blue);
+    color: var(--accent-blue);
 }
 
 .share-btn:hover {
@@ -1477,4 +1505,32 @@ a.run-btn {
 .share-modal .input-label + .copy-row,
 .share-modal .share-embed-row {
     margin-bottom: 14px;
+}
+
+/* Share dialog: unsaved-changes note with its Save button */
+.share-note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.share-note .action-btn {
+    flex-shrink: 0;
+}
+
+/* "Why can't I share yet" dialog */
+.share-help {
+    width: 440px;
+    max-width: calc(100vw - 32px);
+}
+
+.share-help .share-modal-desc {
+    margin-bottom: 0;
+}
+
+.share-help-signin {
+    margin-top: 0;
+    width: auto;
+    padding: 6px 14px;
+    font-size: 13px;
 }
