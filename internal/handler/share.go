@@ -22,6 +22,7 @@ type ShareHandler struct {
 	publicURL string // e.g. https://pyplayground.example.workers.dev, no trailing slash
 	logger    *slog.Logger
 	page      *template.Template // base.html + share.html
+	embed     *template.Template // embed.html
 }
 
 // NewShareHandler creates a ShareHandler and parses its page templates.
@@ -34,11 +35,16 @@ func NewShareHandler(svc *service.SnippetService, templateDir, publicURL string,
 	if err != nil {
 		return nil, err
 	}
+	embed, err := template.ParseFiles(filepath.Join(templateDir, "embed.html"))
+	if err != nil {
+		return nil, err
+	}
 	return &ShareHandler{
 		service:   svc,
 		publicURL: strings.TrimSuffix(publicURL, "/"),
 		logger:    logger,
 		page:      page,
+		embed:     embed,
 	}, nil
 }
 
@@ -155,8 +161,12 @@ func (h *ShareHandler) HandleSharePage(w http.ResponseWriter, r *http.Request) {
 // render executes the page into a buffer first, so a template error becomes a
 // clean 500 instead of half a page with a 200 status.
 func (h *ShareHandler) render(w http.ResponseWriter, status int, data sharePageData) {
+	h.renderTemplate(w, h.page, "base", status, data)
+}
+
+func (h *ShareHandler) renderTemplate(w http.ResponseWriter, t *template.Template, name string, status int, data any) {
 	var buf bytes.Buffer
-	if err := h.page.ExecuteTemplate(&buf, "base", data); err != nil {
+	if err := t.ExecuteTemplate(&buf, name, data); err != nil {
 		h.logger.Error("failed to render share page", slog.String("error", err.Error()))
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
@@ -164,4 +174,43 @@ func (h *ShareHandler) render(w http.ResponseWriter, status int, data sharePageD
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_, _ = buf.WriteTo(w)
+}
+
+// embedPageData is what embed.html renders. Shared is nil when the link doesn't work.
+type embedPageData struct {
+	Title   string
+	Theme   string // "dark" or "light", chosen by the embedding site with ?theme=
+	Shared  *model.SharedSnippet
+	PageURL string // the full shared page, opened in a new tab
+}
+
+// HandleEmbed renders a shared snippet for other sites to show in an iframe.
+// The route is wrapped in middleware.AllowFraming; nothing on this page signs in
+// or changes anything on the server, so framing it is safe.
+//
+// HTTP: GET /embed/{shareId}[?theme=light] → 200 HTML · 404 HTML
+func (h *ShareHandler) HandleEmbed(w http.ResponseWriter, r *http.Request) {
+	theme := "dark"
+	if r.URL.Query().Get("theme") == "light" {
+		theme = "light"
+	}
+
+	shared, err := h.service.GetShared(r.Context(), r.PathValue("shareId"))
+	if errors.Is(err, apperror.ErrNotFound) {
+		h.renderTemplate(w, h.embed, "embed", http.StatusNotFound,
+			embedPageData{Title: "Snippet not available — PyPlayground", Theme: theme})
+		return
+	}
+	if err != nil {
+		h.logger.Error("failed to load shared snippet", slog.String("error", err.Error()))
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	h.renderTemplate(w, h.embed, "embed", http.StatusOK, embedPageData{
+		Title:   shared.Name + " — PyPlayground",
+		Theme:   theme,
+		Shared:  shared,
+		PageURL: h.publicURL + SharePath(shared.ShareID),
+	})
 }

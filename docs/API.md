@@ -76,6 +76,22 @@ The page carries Open Graph and Twitter Card tags for link previews and
 
 `200` · `404` → an HTML "this link doesn't work" page (unknown, revoked or malformed ID).
 
+### `GET /embed/{shareId}`
+The shared snippet for other websites to show in an `<iframe>`. Readers can edit the code
+and run it in their browser; nothing is saved. `?theme=light` picks the light theme (any
+other value: dark). Auth: none.
+
+This is the **only** route any site may frame (`frame-ancestors *`, no `X-Frame-Options`).
+That is safe because the page signs nobody in and changes nothing on the server, so there is
+nothing to trick a visitor into clicking. Every other route keeps `frame-ancestors 'none'`.
+
+```html
+<iframe src="https://pyplayground.crowdpulse-labs.workers.dev/embed/Xb2kQ9fLr0aZ"
+        title="fibonacci — PyPlayground" width="100%" height="420" loading="lazy"></iframe>
+```
+
+`200` · `404` → a small "isn't available" page (also framable).
+
 ### `GET /static/*`
 CSS and JavaScript files. Auth: none.
 

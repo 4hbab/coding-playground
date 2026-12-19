@@ -36,3 +36,18 @@ func TestSecurityHeaders(t *testing.T) {
 		assert.Equal(t, "max-age=31536000", serve(true).Get("Strict-Transport-Security"))
 	})
 }
+
+func TestAllowFraming(t *testing.T) {
+	rr := httptest.NewRecorder()
+	SecurityHeaders(false)(AllowFraming(ok)).ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/embed/x", nil))
+	h := rr.Header()
+
+	csp := h.Get("Content-Security-Policy")
+	assert.Contains(t, csp, "frame-ancestors *")
+	assert.NotContains(t, csp, "frame-ancestors 'none'")
+	assert.Empty(t, h.Get("X-Frame-Options"))
+
+	// Everything else in the policy is unchanged.
+	assert.Equal(t, strings.Replace(contentSecurityPolicy, "frame-ancestors 'none'", "frame-ancestors *", 1), csp)
+	assert.Equal(t, "nosniff", h.Get("X-Content-Type-Options"))
+}

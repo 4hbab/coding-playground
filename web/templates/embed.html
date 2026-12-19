@@ -1,0 +1,68 @@
+{{define "embed"}}
+<!DOCTYPE html>
+<html lang="en" data-theme="{{.Theme}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <title>{{.Title}}</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐍</text></svg>">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/static/css/style.css">
+</head>
+<body class="embed-body">
+{{with .Shared}}
+    <div class="embed" id="embed">
+        <header class="embed-header">
+            <a class="embed-title" href="{{$.PageURL}}" target="_blank" rel="noopener" title="Open on PyPlayground">
+                <span aria-hidden="true">🐍</span>
+                <span class="embed-name">{{.Name}}</span>
+            </a>
+            <div class="embed-actions">
+                <button id="reset-btn" class="action-btn" type="button" title="Undo your edits" hidden>Reset</button>
+                <button id="run-btn" class="run-btn" type="button" title="Run in your browser (Ctrl+Enter)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+                        <polygon points="5 3 19 12 5 21 5 3"></polygon>
+                    </svg>
+                    <span>Run</span>
+                </button>
+            </div>
+        </header>
+
+        <pre id="shared-code" class="shared-code embed-code">{{.Code}}</pre>
+        <div id="editor-container" class="editor-container embed-editor" hidden></div>
+
+        <div class="embed-output">
+            <div class="embed-output-bar">
+                <span>Output</span>
+                <span id="exec-time" class="exec-time" style="display:none"></span>
+                <span id="status-text" class="embed-status"></span>
+            </div>
+            <div id="output-container" class="output-container">
+                <pre id="output" class="output-content"><span class="output-welcome">Press Run. You can edit the code first; nothing is saved.</span></pre>
+            </div>
+        </div>
+
+        <footer class="embed-footer">
+            Runs in your browser with Pyodide ·
+            <a href="{{$.PageURL}}" target="_blank" rel="noopener">PyPlayground</a>
+        </footer>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
+    <script src="/static/js/editor.js"></script>
+    <script src="/static/js/pyodide-runner.js"></script>
+    <script src="/static/js/embed.js"></script>
+{{else}}
+    <div class="share-missing">
+        <div class="share-missing-content">
+            <h1>This snippet isn't available</h1>
+            <p>It may have been deleted, or its owner turned off sharing.</p>
+        </div>
+    </div>
+{{end}}
+</body>
+</html>
+{{end}}
