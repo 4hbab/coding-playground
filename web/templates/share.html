@@ -127,9 +127,9 @@ Python loads the first time you press it (about 10 MB, then cached).
 {{define "scripts"}}
     {{if .Shared}}
     <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.45.0/min/vs/loader.min.js"></script>
-    <script src="/static/js/editor.js"></script>
-    <script src="/static/js/pyodide-runner.js"></script>
+    <script src="{{asset "js/editor.js"}}"></script>
+    <script src="{{asset "js/pyodide-runner.js"}}"></script>
     {{end}}
-    <script src="/static/js/theme.js"></script>
-    <script src="/static/js/share-page.js"></script>
+    <script src="{{asset "js/theme.js"}}"></script>
+    <script src="{{asset "js/share-page.js"}}"></script>
 {{end}}

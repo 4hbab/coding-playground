@@ -210,6 +210,24 @@ func (db *DB) migrate() error {
 		return fmt.Errorf("creating share_id index: %w", err)
 	}
 
+	// Refresh tokens (session refresh). Only token hashes are stored.
+	if _, err := db.conn.Exec(`
+		CREATE TABLE IF NOT EXISTS sessions (
+			id         TEXT PRIMARY KEY,
+			family_id  TEXT NOT NULL,
+			user_id    TEXT NOT NULL,
+			token_hash TEXT NOT NULL UNIQUE,
+			created_at DATETIME NOT NULL,
+			expires_at DATETIME NOT NULL,
+			used_at    DATETIME,
+			revoked_at DATETIME
+		);
+		CREATE INDEX IF NOT EXISTS idx_sessions_family ON sessions(family_id);
+		CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+	`); err != nil {
+		return fmt.Errorf("creating sessions table: %w", err)
+	}
+
 	return nil
 }
 

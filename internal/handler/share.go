@@ -27,15 +27,15 @@ type ShareHandler struct {
 
 // NewShareHandler creates a ShareHandler and parses its page templates.
 // publicURL is the address visitors use; it is needed to build absolute links.
-func NewShareHandler(svc *service.SnippetService, templateDir, publicURL string, logger *slog.Logger) (*ShareHandler, error) {
-	page, err := template.ParseFiles(
+func NewShareHandler(svc *service.SnippetService, templateDir, publicURL string, assets *Assets, logger *slog.Logger) (*ShareHandler, error) {
+	page, err := template.New("").Funcs(assets.FuncMap()).ParseFiles(
 		filepath.Join(templateDir, "base.html"),
 		filepath.Join(templateDir, "share.html"),
 	)
 	if err != nil {
 		return nil, err
 	}
-	embed, err := template.ParseFiles(filepath.Join(templateDir, "embed.html"))
+	embed, err := template.New("").Funcs(assets.FuncMap()).ParseFiles(filepath.Join(templateDir, "embed.html"))
 	if err != nil {
 		return nil, err
 	}

@@ -201,10 +201,35 @@ Other hardening for a public site:
   only what the page loads, HSTS over HTTPS, `nosniff`, and no framing.
 - **Sessions** are a JWT in an HttpOnly, SameSite=Lax cookie (Secure over HTTPS), so page
   scripts can't read it. The OAuth `state` parameter is checked against a cookie to stop CSRF.
+  See [Staying signed in](#staying-signed-in) for refresh tokens.
 - **Private snippets**: a snippet saved while signed in can only be listed, read, changed or
   deleted by its owner. For anyone else it looks like it doesn't exist (`404`, not `403`), so
   IDs can't be probed. Snippets saved without an account are a shared scratch space, and the
   UI says so.
+
+### Staying signed in
+
+A sign-in sets two HttpOnly cookies:
+
+| Cookie | Holds | Lasts | Sent to |
+|---|---|---|---|
+| `pyplayground_token` | Access token: a JWT, checked without the database | 15 minutes | the whole site (`SameSite=Lax`) |
+| `pyplayground_refresh` | Refresh token: 256 random bits; the database keeps only its SHA-256 | 30 days, restarted by each use | `/auth` only (`SameSite=Strict`) |
+
+- **Short access token, revocable refresh token.** A JWT can't be revoked, so it's kept
+  short. When it expires, the page calls `POST /auth/refresh` and retries the request: one
+  refresh at a time, shared by requests that expire together. Signing out revokes the refresh
+  token on the server, not just in the browser.
+- **Rotation with reuse detection.** Each refresh replaces the refresh token. A token that was
+  already replaced should never come back. If it does, someone may hold a copy, so the whole
+  sign-in is revoked. Two tabs refreshing at the same moment are allowed: a reuse within 30
+  seconds gets a new access token without another rotation. A conditional `UPDATE … WHERE
+  used_at IS NULL` decides which of two racing requests rotates.
+- **An expired token is never "no token".** Routes that work signed in or out answer
+  `401 session_expired` to an expired or invalid cookie, instead of carrying on as an anonymous
+  visitor. Before this, a snippet saved after the token expired was stored without an owner,
+  where anyone could read and edit it. If the refresh fails too, the page retries *reads*
+  signed out, but never redoes a *change* anonymously.
 
 ### Share links
 
@@ -269,10 +294,8 @@ the code and run it in their browser, and open a copy in the playground to edit.
 - **Snippet request bodies have no size cap** (only `/api/execute` does); the 100,000-character
   code rule is checked after the body is read.
 - **No end-to-end browser tests in CI.** The UI was checked with headless Chrome by hand.
-- **No session refresh**: the 1-hour token expires and you sign in again. The page doesn't
-  notice the expiry until it's reloaded: in the meantime it still shows you as signed in, and
-  saving a *new* snippet creates one without an owner. (Updating your own snippets fails
-  safely, and the Share button re-checks the session.)
+- **No "sign out everywhere"** or list of active sign-ins. Each sign-in is its own token
+  family, so this would be a small addition.
 - **UI text isn't translatable**; it's written directly in the HTML and JS.
 - **No backups** of the SQLite database, and no metrics beyond logs.
 - **Removing a used container happens before the response is sent**, which adds to each

@@ -960,6 +960,13 @@ function setupEventListeners() {
         }
     }, true);
 
+    // The sign-in ended and couldn't be refreshed (see apiFetch in auth.js).
+    // The editor keeps its code; the list now shows what a signed-out visitor sees.
+    window.addEventListener('pyplayground:session-ended', async () => {
+        showToast('Your sign-in has expired. Sign in again to save to your account.', 'error');
+        await refreshSnippetList();
+    });
+
     // Warn before leaving with unsaved changes to a saved snippet.
     window.addEventListener('beforeunload', (e) => {
         if (!leavingToSignIn && currentSnippet && hasUnsavedChanges()) e.preventDefault();

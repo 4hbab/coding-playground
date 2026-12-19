@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"regexp"
 	"testing"
 
 	"github.com/sakif/coding-playground/internal/auth"
@@ -102,6 +103,18 @@ func TestServer(t *testing.T) {
 		rr = s.do(http.MethodGet, "/static/js/app.js", nil, map[string]string{"If-Modified-Since": lastModified})
 		assert.Equal(t, http.StatusNotModified, rr.Code)
 		assert.Empty(t, rr.Body.String())
+	})
+
+	t.Run("pages link to versioned static files, which are served", func(t *testing.T) {
+		s := newTestServer(t, Config{}, nil)
+		page := s.do(http.MethodGet, "/", nil, nil).Body.String()
+		m := regexp.MustCompile(`<script src="(/static/js/app\.js\?v=[0-9a-f]{10})"`).FindStringSubmatch(page)
+		require.NotNil(t, m, "versioned app.js URL in the page")
+		assert.NotContains(t, page, `src="/static/js/app.js"`, "no unversioned script URLs")
+
+		rr := s.do(http.MethodGet, m[1], nil, nil)
+		assert.Equal(t, http.StatusOK, rr.Code)
+		assert.Contains(t, rr.Body.String(), "function")
 	})
 
 	t.Run("an https public URL turns on HSTS", func(t *testing.T) {

@@ -17,6 +17,14 @@
 //
 // The JWT is stored in an HttpOnly cookie by the server — this module
 // doesn't handle tokens directly. fetch() sends cookies automatically.
+//
+// STAYING SIGNED IN (apiFetch):
+//   The access token lasts 15 minutes; a refresh token (another HttpOnly
+//   cookie, sent only to /auth/*) lasts 30 days. When a request comes back
+//   401 "session_expired", apiFetch calls POST /auth/refresh once and
+//   retries. If the sign-in is really over, reads are retried signed out,
+//   but a change (POST/PUT/DELETE) is NEVER redone as an anonymous visitor:
+//   it fails, so a snippet can't end up saved without its owner.
 // ===================================================================
 
 let currentUser = null;
@@ -24,13 +32,67 @@ let currentUser = null;
 // Only switch to "logged in" when /api/me returns 200.
 let authAvailable = true;
 
+// One refresh at a time: requests that expire together share it.
+let refreshInFlight = null;
+
+/** Ask the server for a new access token. Resolves to true if signed in again. */
+function refreshSession() {
+    if (!refreshInFlight) {
+        refreshInFlight = fetch('/auth/refresh', { method: 'POST' })
+            .then((response) => response.ok)
+            .catch(() => false)
+            .finally(() => { refreshInFlight = null; });
+    }
+    return refreshInFlight;
+}
+
+/** Whether a response says the sign-in expired (vs. never existed). */
+async function isSessionExpired(response) {
+    if (response.status !== 401) return false;
+    try {
+        const body = await response.clone().json();
+        return body.error === 'session_expired';
+    } catch (err) {
+        return false;
+    }
+}
+
+/**
+ * fetch() for the app's API, with session refresh. Same arguments and result
+ * as fetch(). Bodies must be strings (they may be sent twice).
+ */
+async function apiFetch(input, init = {}) {
+    const response = await fetch(input, init);
+    if (!(await isSessionExpired(response))) return response;
+
+    if (await refreshSession()) {
+        return fetch(input, init); // signed in again: same request, same user
+    }
+
+    // The sign-in is over (the server has deleted the cookies).
+    sessionEnded();
+    const method = (init.method || 'GET').toUpperCase();
+    if (method === 'GET' || method === 'HEAD') {
+        return fetch(input, init); // reading as a signed-out visitor is fine
+    }
+    return response; // never redo a change as someone else
+}
+
+/** Show the signed-out state, once, and tell the page (it may reload data). */
+function sessionEnded() {
+    if (currentUser === null) return;
+    currentUser = null;
+    renderLoggedOut();
+    window.dispatchEvent(new CustomEvent('pyplayground:session-ended'));
+}
+
 /**
  * Check the current authentication status by calling /api/me.
  * Updates the navbar UI accordingly.
  */
 async function checkAuthStatus() {
     try {
-        const response = await fetch('/api/me');
+        const response = await apiFetch('/api/me');
 
         if (response.ok) {
             // User is authenticated — show avatar + username
