@@ -1,10 +1,17 @@
 package handler
 
 import (
+	"bytes"
+	"errors"
+	"html/template"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
+	"github.com/sakif/coding-playground/internal/apperror"
+	"github.com/sakif/coding-playground/internal/model"
 	"github.com/sakif/coding-playground/internal/service"
 )
 
@@ -14,16 +21,25 @@ type ShareHandler struct {
 	service   *service.SnippetService
 	publicURL string // e.g. https://pyplayground.example.workers.dev, no trailing slash
 	logger    *slog.Logger
+	page      *template.Template // base.html + share.html
 }
 
-// NewShareHandler creates a ShareHandler. publicURL is the address visitors use;
-// it is needed to build absolute links.
-func NewShareHandler(svc *service.SnippetService, publicURL string, logger *slog.Logger) *ShareHandler {
+// NewShareHandler creates a ShareHandler and parses its page templates.
+// publicURL is the address visitors use; it is needed to build absolute links.
+func NewShareHandler(svc *service.SnippetService, templateDir, publicURL string, logger *slog.Logger) (*ShareHandler, error) {
+	page, err := template.ParseFiles(
+		filepath.Join(templateDir, "base.html"),
+		filepath.Join(templateDir, "share.html"),
+	)
+	if err != nil {
+		return nil, err
+	}
 	return &ShareHandler{
 		service:   svc,
 		publicURL: strings.TrimSuffix(publicURL, "/"),
 		logger:    logger,
-	}
+		page:      page,
+	}, nil
 }
 
 // ShareResponse is returned when a snippet is shared.
@@ -75,4 +91,77 @@ func (h *ShareHandler) HandleGetShared(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, shared)
+}
+
+// sharePageData is what share.html renders. Shared is nil for the "link doesn't
+// work" page. Title, Description and Playground are read by base.html.
+type sharePageData struct {
+	Title       string
+	Description string // meta description and preview-card text
+	Playground  bool
+	Shared      *model.SharedSnippet
+	URL         string // canonical absolute URL of this page
+	ImageURL    string // preview-card image
+	Updated     string // e.g. "Dec 19, 2026"
+	UpdatedISO  string
+}
+
+// previewTextLength caps the preview-card text, in characters. Cards cut
+// anything much longer anyway.
+const previewTextLength = 200
+
+// previewText is the description shown in link previews: the snippet's own
+// description, or else the start of its code.
+func previewText(s *model.SharedSnippet) string {
+	text := strings.TrimSpace(s.Description)
+	if text == "" {
+		text = strings.Join(strings.Fields(s.Code), " ") // one line, whitespace collapsed
+	}
+	if text == "" {
+		return "A Python snippet on PyPlayground."
+	}
+	if utf8.RuneCountInString(text) > previewTextLength {
+		text = string([]rune(text)[:previewTextLength-1]) + "…"
+	}
+	return text
+}
+
+// HandleSharePage renders the public page of a shared snippet.
+//
+// HTTP: GET /s/{shareId} → 200 HTML · 404 HTML ("this link doesn't work")
+func (h *ShareHandler) HandleSharePage(w http.ResponseWriter, r *http.Request) {
+	shared, err := h.service.GetShared(r.Context(), r.PathValue("shareId"))
+	if errors.Is(err, apperror.ErrNotFound) {
+		h.render(w, http.StatusNotFound, sharePageData{Title: "Link not found — PyPlayground"})
+		return
+	}
+	if err != nil {
+		h.logger.Error("failed to load shared snippet", slog.String("error", err.Error()))
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+
+	h.render(w, http.StatusOK, sharePageData{
+		Title:       shared.Name + " — PyPlayground",
+		Description: previewText(shared),
+		Shared:      shared,
+		URL:         h.publicURL + SharePath(shared.ShareID),
+		ImageURL:    h.publicURL + "/static/img/og-image.png",
+		Updated:     shared.UpdatedAt.UTC().Format("Jan 2, 2006"),
+		UpdatedISO:  shared.UpdatedAt.UTC().Format("2006-01-02T15:04:05Z"),
+	})
+}
+
+// render executes the page into a buffer first, so a template error becomes a
+// clean 500 instead of half a page with a 200 status.
+func (h *ShareHandler) render(w http.ResponseWriter, status int, data sharePageData) {
+	var buf bytes.Buffer
+	if err := h.page.ExecuteTemplate(&buf, "base", data); err != nil {
+		h.logger.Error("failed to render share page", slog.String("error", err.Error()))
+		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	_, _ = buf.WriteTo(w)
 }

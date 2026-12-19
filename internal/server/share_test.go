@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -101,5 +102,83 @@ func TestShareAPI(t *testing.T) {
 		rr := s.do(http.MethodPost, "/api/snippets/"+unowned+"/share", nil, anonymous)
 		assert.Equal(t, http.StatusForbidden, rr.Code)
 		assert.Equal(t, "forbidden", decode[map[string]string](t, rr.Body)["error"])
+	})
+}
+
+// shareSnippet shares a snippet as its owner and returns the share ID.
+func shareSnippet(t *testing.T, s *Server, owner map[string]string, id string) string {
+	t.Helper()
+	rr := s.do(http.MethodPost, "/api/snippets/"+id+"/share", nil, owner)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	return decode[map[string]string](t, rr.Body)["shareId"]
+}
+
+func TestSharePage(t *testing.T) {
+	s, alice, _, _ := shareTestServer(t)
+
+	t.Run("renders the snippet with a preview card", func(t *testing.T) {
+		id := createSnippet(t, s, alice, `{"name":"Fibonacci","code":"def fib(n):\n    return n","description":"Fast fib"}`)
+		slug := shareSnippet(t, s, alice, id)
+
+		rr := s.do(http.MethodGet, "/s/"+slug, nil, nil)
+		require.Equal(t, http.StatusOK, rr.Code)
+		assert.Equal(t, "text/html; charset=utf-8", rr.Header().Get("Content-Type"))
+		page := rr.Body.String()
+
+		assert.Contains(t, page, "<title>Fibonacci — PyPlayground</title>")
+		assert.Contains(t, page, `<meta property="og:title" content="Fibonacci">`)
+		assert.Contains(t, page, `<meta property="og:description" content="Fast fib">`)
+		assert.Contains(t, page, `<meta property="og:url" content="https://play.example.dev/s/`+slug+`">`)
+		assert.Contains(t, page, `<meta property="og:image" content="https://play.example.dev/static/img/og-image.png">`)
+		assert.Contains(t, page, `<meta name="robots" content="noindex">`)
+		assert.Contains(t, page, "def fib(n):\n    return n", "code is in the page for readers without JavaScript")
+		assert.Contains(t, page, "by <strong>alice</strong>")
+		assert.Contains(t, page, `href="/?fork=`+slug+`"`)
+		assert.NotContains(t, page, id, "the internal snippet ID must not leak")
+		assert.NotContains(t, page, "ZgotmplZ", "a value was rejected by the template escaper")
+		assert.NotContains(t, page, "app.js", "the playground's scripts aren't loaded here")
+		assert.NotContains(t, page, `id="shortcuts-btn"`)
+	})
+
+	t.Run("snippet content is escaped", func(t *testing.T) {
+		evil := `</pre><script>alert(1)</script><img src=x onerror=alert(2)>`
+		body, err := json.Marshal(map[string]string{"name": evil, "code": evil, "description": `"><script>alert(3)</script>`})
+		require.NoError(t, err)
+		slug := shareSnippet(t, s, alice, createSnippet(t, s, alice, string(body)))
+
+		page := s.do(http.MethodGet, "/s/"+slug, nil, nil).Body.String()
+		assert.NotContains(t, page, "<script>alert")
+		assert.NotContains(t, page, "<img src=x")
+		assert.Contains(t, page, "&lt;/pre&gt;&lt;script&gt;alert(1)&lt;/script&gt;")
+	})
+
+	t.Run("without a description, the preview uses the start of the code", func(t *testing.T) {
+		long := strings.Repeat("x = 1\n", 100)
+		body, _ := json.Marshal(map[string]string{"name": "long", "code": long})
+		slug := shareSnippet(t, s, alice, createSnippet(t, s, alice, string(body)))
+
+		page := s.do(http.MethodGet, "/s/"+slug, nil, nil).Body.String()
+		assert.Contains(t, page, `<meta property="og:description" content="x = 1 x = 1 x = 1`)
+		assert.Contains(t, page, `…">`)
+	})
+
+	t.Run("unknown, malformed and revoked links get a 404 page", func(t *testing.T) {
+		id := createSnippet(t, s, alice, `{"name":"gone","code":"x"}`)
+		slug := shareSnippet(t, s, alice, id)
+		require.Equal(t, http.StatusNoContent, s.do(http.MethodDelete, "/api/snippets/"+id+"/share", nil, alice).Code)
+
+		for _, path := range []string{"/s/" + slug, "/s/AAAAAAAAAAAA", "/s/bad"} {
+			rr := s.do(http.MethodGet, path, nil, nil)
+			assert.Equal(t, http.StatusNotFound, rr.Code, path)
+			assert.Contains(t, rr.Body.String(), "This link doesn't work", path)
+			assert.NotContains(t, rr.Body.String(), "og:title", path)
+		}
+	})
+
+	t.Run("the share page keeps the strict security headers", func(t *testing.T) {
+		slug := shareSnippet(t, s, alice, createSnippet(t, s, alice, `{"name":"csp","code":"x"}`))
+		rr := s.do(http.MethodGet, "/s/"+slug, nil, nil)
+		assert.Contains(t, rr.Header().Get("Content-Security-Policy"), "frame-ancestors 'none'")
+		assert.Equal(t, "DENY", rr.Header().Get("X-Frame-Options"))
 	})
 }

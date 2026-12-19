@@ -47,9 +47,6 @@ function cacheElements() {
     elements.statusText = document.getElementById('status-text');
     elements.execTime = document.getElementById('exec-time');
     elements.snippetSelect = document.getElementById('snippet-select');
-    elements.themeToggle = document.getElementById('theme-toggle');
-    elements.themeIconDark = document.getElementById('theme-icon-dark');
-    elements.themeIconLight = document.getElementById('theme-icon-light');
     elements.shortcutsBtn = document.getElementById('shortcuts-btn');
     elements.shortcutsModal = document.getElementById('shortcuts-modal');
     elements.shortcutsClose = document.getElementById('shortcuts-close');
@@ -61,6 +58,15 @@ function cacheElements() {
     elements.wasmError = document.getElementById('wasm-error');
     elements.runTarget = document.getElementById('run-target');
     elements.runTargetBtns = document.querySelectorAll('.run-target-btn');
+    elements.shareBtn = document.getElementById('share-btn');
+    elements.shareModal = document.getElementById('share-modal');
+    elements.shareModalClose = document.getElementById('share-modal-close');
+    elements.shareSnippetName = document.getElementById('share-snippet-name');
+    elements.shareUrl = document.getElementById('share-url');
+    elements.shareCopyUrl = document.getElementById('share-copy-url');
+    elements.shareUnsavedNote = document.getElementById('share-unsaved-note');
+    elements.shareOpen = document.getElementById('share-open');
+    elements.shareStop = document.getElementById('share-stop');
 }
 
 // ===================================================================
@@ -103,6 +109,9 @@ document.addEventListener('DOMContentLoaded', async function () {
 
     // 9. Check authentication status (renders login button or avatar)
     await checkAuthStatus();
+
+    // 10. Opened from a shared page's "Open in playground"? Load that code.
+    await openForkFromURL();
 });
 
 // ===================================================================
@@ -449,6 +458,8 @@ async function confirmSave() {
     if (result.success) {
         showToast(`Snippet "${name}" saved!`, 'success');
         await refreshSnippetList();
+        // Keep the new snippet selected, so it can be shared or deleted right away.
+        elements.snippetSelect.value = result.snippet.id;
         closeSaveModal();
     } else {
         showToast(result.error, 'error');
@@ -489,25 +500,106 @@ async function deleteSelectedSnippet() {
 }
 
 // ===================================================================
-// THEME TOGGLE
+// SHARE LINKS
 // ===================================================================
+// Signed-in users can share a saved snippet at /s/{shareId}. Anyone with
+// the link can view and run it; nobody else can change it.
 
-function toggleTheme() {
-    const html = document.documentElement;
-    const current = html.getAttribute('data-theme');
-    const next = current === 'dark' ? 'light' : 'dark';
+const SHARE_ID_PATTERN = /^[0-9A-Za-z]{12}$/;
+let sharingSnippetId = null;  // snippet shown in the share modal
+let stopSharingArmed = false; // "Stop sharing" needs a second click
 
-    html.setAttribute('data-theme', next);
+async function openShareModal() {
+    const id = elements.snippetSelect.value;
+    if (!id) {
+        showToast('Save the snippet (or load one) to share it', 'error');
+        return;
+    }
+    if (!authAvailable) {
+        showToast('Sharing needs GitHub sign-in, which isn\'t set up on this server', 'error');
+        return;
+    }
+    if (!isLoggedIn()) {
+        showToast('Sign in with GitHub to share your snippets', 'error');
+        return;
+    }
 
-    // Update icons
-    elements.themeIconDark.style.display = next === 'dark' ? 'block' : 'none';
-    elements.themeIconLight.style.display = next === 'light' ? 'block' : 'none';
+    const [result, snippet] = await Promise.all([shareSnippet(id), loadSnippet(id)]);
+    if (!result.success) {
+        showToast(result.error, 'error');
+        return;
+    }
 
-    // Update Monaco Editor theme
-    setEditorTheme(next);
+    sharingSnippetId = id;
+    resetStopSharingButton();
+    elements.shareSnippetName.textContent = snippet ? snippet.name : 'this snippet';
+    elements.shareUrl.value = result.share.url;
+    elements.shareOpen.href = result.share.url;
+    elements.shareUnsavedNote.hidden = !snippet || snippet.code === getEditorCode();
+    elements.shareModal.style.display = 'flex';
+    elements.shareUrl.focus();
+}
 
-    // Save preference
-    localStorage.setItem('pyplayground_theme', next);
+function closeShareModal() {
+    elements.shareModal.style.display = 'none';
+    sharingSnippetId = null;
+    resetStopSharingButton();
+}
+
+function resetStopSharingButton() {
+    stopSharingArmed = false;
+    elements.shareStop.textContent = 'Stop sharing';
+}
+
+async function stopSharing() {
+    if (!sharingSnippetId) return;
+    if (!stopSharingArmed) {
+        // Ask for a second click: the old link can't be brought back.
+        stopSharingArmed = true;
+        elements.shareStop.textContent = 'Click again: the link will stop working';
+        return;
+    }
+    const result = await unshareSnippet(sharingSnippetId);
+    if (result.success) {
+        showToast('Sharing turned off. The old link no longer works.', 'success');
+        closeShareModal();
+    } else {
+        showToast(result.error, 'error');
+        resetStopSharingButton();
+    }
+}
+
+async function copyText(text, message) {
+    try {
+        await navigator.clipboard.writeText(text);
+        showToast(message, 'success');
+    } catch (err) {
+        showToast('Couldn\'t copy. Select the text and copy it instead.', 'error');
+    }
+}
+
+/**
+ * "Open in playground" on a shared page links to /?fork={shareId}.
+ * Put that code in the editor as a new, unsaved snippet.
+ */
+async function openForkFromURL() {
+    const params = new URLSearchParams(window.location.search);
+    const shareId = params.get('fork');
+    if (shareId === null) return;
+
+    // Tidy the address bar so a reload doesn't replace the user's edits.
+    params.delete('fork');
+    const query = params.toString();
+    history.replaceState(null, '', window.location.pathname + (query ? `?${query}` : '') + window.location.hash);
+
+    const shared = SHARE_ID_PATTERN.test(shareId) ? await getSharedSnippet(shareId) : null;
+    if (!shared) {
+        showToast('That shared snippet isn\'t available any more', 'error');
+        return;
+    }
+    elements.snippetSelect.value = '';
+    setEditorCode(shared.code);
+    showToast(`Opened a copy of "${shared.name}". Save it to keep it.`, 'success');
 }
 
 // ===================================================================
@@ -559,13 +651,6 @@ function setRunTarget(target) {
         localStorage.setItem(RUN_TARGET_KEY, target);
     } catch (err) {
         // Not being able to remember the choice is fine
-    }
-}
-
-function restoreTheme() {
-    const saved = localStorage.getItem('pyplayground_theme');
-    if (saved && saved !== document.documentElement.getAttribute('data-theme')) {
-        toggleTheme();
     }
 }
 
@@ -640,8 +725,18 @@ function setupEventListeners() {
     // Delete snippet
     elements.deleteBtn.addEventListener('click', deleteSelectedSnippet);
 
+    // Share links
+    elements.shareBtn.addEventListener('click', openShareModal);
+    elements.shareModalClose.addEventListener('click', closeShareModal);
+    elements.shareModal.addEventListener('click', (e) => {
+        if (e.target === elements.shareModal) closeShareModal();
+    });
+    elements.shareCopyUrl.addEventListener('click', () => copyText(elements.shareUrl.value, 'Link copied'));
+    elements.shareUrl.addEventListener('focus', () => elements.shareUrl.select());
+    elements.shareStop.addEventListener('click', stopSharing);
+
     // Theme toggle
-    elements.themeToggle.addEventListener('click', toggleTheme);
+    initThemeToggle();
 
     // Keyboard shortcuts modal
     elements.shortcutsBtn.addEventListener('click', () => {
@@ -684,6 +779,7 @@ function setupEventListeners() {
         if (e.key === 'Escape') {
             elements.shortcutsModal.style.display = 'none';
             closeSaveModal();
+            closeShareModal();
         }
     });
 

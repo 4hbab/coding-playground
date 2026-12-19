@@ -120,6 +120,7 @@ func New(cfg Config, logger *slog.Logger, exec executor.Executor) (*Server, erro
 // GET    /                             → Playground page (HTML)
 // GET    /static/*                     → Static files (CSS, JS, images)
 // GET    /healthz                      → Health check
+// GET    /s/{shareId}                  → Public page of a shared snippet (HTML)
 //
 // AUTH ROUTES (only if JWTSecret is set):
 // GET    /auth/github/login            → Redirect to GitHub OAuth
@@ -212,7 +213,13 @@ func (s *Server) setupRoutes() error {
 	// === API Routes ===
 	snippetService := service.NewSnippetService(s.db, s.logger)
 	snippetHandler := handler.NewSnippetHandler(snippetService, s.logger)
-	shareHandler := handler.NewShareHandler(snippetService, s.config.publicURL(), s.logger)
+	shareHandler, err := handler.NewShareHandler(snippetService, s.config.TemplateDir, s.config.publicURL(), s.logger)
+	if err != nil {
+		return fmt.Errorf("creating share handler: %w", err)
+	}
+
+	// Public page of a shared snippet
+	s.router.Get("/s/{shareId}", shareHandler.HandleSharePage)
 
 	s.router.Route("/api", func(r chi.Router) {
 		// Frontend configuration (which features are available)
