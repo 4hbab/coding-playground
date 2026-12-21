@@ -4,9 +4,9 @@ A Python playground with a **Go** backend. Code runs either **in the browser** (
 to WebAssembly by [Pyodide](https://pyodide.org)) or **on the server** in a locked-down Docker
 container, and you switch between the two with one click.
 
-**Live:** <https://pyplayground.crowdpulse-labs.workers.dev> (hosted on a personal Mac, so it's
-up while that Mac is on; otherwise you'll see an "offline" page, though shared snippet links
-keep working from the Worker's cache)
+**Live:** <https://pyplayground.crowdpulse-labs.workers.dev> (hosted on a free-tier Google Compute Engine VM behind Cloudflare; if the VM is
+unreachable you'll see an "offline" page, though shared snippet links keep working from the
+Worker's cache)
 
 - [Screenshots](#-screenshots)
 - [Architecture](#-architecture)
@@ -55,9 +55,9 @@ flowchart LR
         vpc["Workers VPC service"]
     end
 
-    subgraph host["Host: a Mac"]
+    subgraph host["Host: Google Compute Engine e2-micro VM (Debian)"]
         cloudflared["cloudflared<br/>system service"]
-        subgraph compose["Docker Desktop"]
+        subgraph compose["Docker Engine"]
             app["Go server<br/>rate limits, CSP, auth"]
             db[("SQLite<br/>users, snippets")]
             docker["Docker daemon"]
@@ -259,9 +259,9 @@ the code and run it in their browser, and open a copy in the playground to edit.
 ## ⚖️ Trade-offs
 
 - **Docker socket access is equivalent to root on the host.** The app needs it to start
-  sandboxes. The app runs as a non-root user, and on a Mac the "host" is Docker Desktop's
-  Linux VM rather than macOS, but a container escape or an app compromise would still reach
-  that host. Stronger isolation would run sandboxes under gVisor or in microVMs, on a machine
+  sandboxes. The app runs as a non-root user, and the host is a VM that runs nothing else
+  (no open ports besides SSH, no other services), but a container escape or an app
+  compromise would still reach that VM. Stronger isolation would run sandboxes under gVisor or in microVMs, on a machine
   that holds nothing else.
 - **Containers share the host's kernel.** The limits above stop resource abuse and the usual
   escapes, but a kernel bug is not covered.
@@ -278,12 +278,13 @@ the code and run it in their browser, and open a copy in the playground to edit.
   inline scripts stay blocked.
 - **Share links show the snippet as it is now**, not a copy from when it was shared: later
   edits show up on the shared page. Snapshots would need snippet versions.
-- **Hosted on a personal Mac** to keep it free: the site is up only while the Mac is on and awake.
-  Shared snippets are the exception: the Worker keeps a copy of each shared page (and the
-  static files it needs) it has served, and serves that copy only when the app can't be
-  reached. It still asks the app first every time, so nothing is stale while the Mac is on.
-  The cache is per Cloudflare location and copies last a day, so a link revoked while the Mac
-  is off can stay visible in places that had a copy, for up to a day.
+- **Hosted on a free-tier e2-micro VM** (2 shared vCPUs, 1 GB RAM) to keep it free: one
+  small machine, so it has no redundancy and the pre-warmed pool is small. If the VM or the
+  app is down, shared snippets still work: the Worker keeps a copy of each shared page (and
+  the static files it needs) it has served, and serves that copy only when the app can't be
+  reached. It still asks the app first every time, so nothing is stale while the app is up.
+  The cache is per Cloudflare location and copies last a day, so a link revoked while the app
+  is down can stay visible in places that had a copy, for up to a day.
 
 ## 🚧 What's not done
 
@@ -367,8 +368,8 @@ docker compose down                          # stop it and remove the sandboxes
 
 SQLite lives in the `app-data` volume, so it survives restarts and rebuilds.
 
-Setting up the Cloudflare side (tunnel, VPC service, Worker), keeping the site up on a Mac,
-backups and troubleshooting: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
+Setting up the Google Cloud VM and the Cloudflare side (tunnel, VPC service, Worker),
+updates, backups and troubleshooting: **[docs/DEPLOY.md](docs/DEPLOY.md)**.
 
 ## 🧪 Testing
 
